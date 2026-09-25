@@ -332,6 +332,13 @@ img { display: block; max-width: 100%; }
   padding: 1px 5px; margin-left: 6px;
 }
 .btn-secondary .keyhint, .btn-outline-accent .keyhint { border-color: currentColor; padding: 1px 4px; font-size: 10px; }
+/* M8.9C: a key badge on a device with no keyboard is noise, and it implies a
+   shortcut the player cannot press. Every shortcut has an on-screen control
+   (the badge sits ON it), so hiding the badge loses nothing. Pointer-based,
+   not width-based: an iPad with a keyboard keeps its hints. */
+@media (hover: none) and (pointer: coarse) {
+  .keyhint { display: none; }
+}
 .btn-outline-accent {
   display: inline-flex; align-items: center; gap: 7px;
   border: 1px solid var(--color-accent); background: transparent; color: var(--color-accent-700);
