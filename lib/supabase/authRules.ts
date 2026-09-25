@@ -16,7 +16,10 @@ export const LOGIN_PATH = "/login";
 export const DEFAULT_NEXT = "/drill";
 
 /** Paths that are always allowed through, signed in or not. */
-const PUBLIC_PREFIXES = [LOGIN_PATH, "/auth", "/api"];
+// /offline, the manifest and the worker are M8.10: the browser fetches them
+// with no session on the installer's behalf, and the offline page is the
+// cached fallback for a navigation that failed — a 307 to /login is neither.
+const PUBLIC_PREFIXES = [LOGIN_PATH, "/auth", "/api", "/offline", "/manifest.webmanifest", "/sw.js"];
 
 function isPublicPath(pathname: string): boolean {
   return PUBLIC_PREFIXES.some((prefix) => pathname === prefix || pathname.startsWith(`${prefix}/`));

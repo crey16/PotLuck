@@ -53,6 +53,7 @@ const STATIC_ROUTES: ReadonlySet<string> = new Set([
   "/drill/outs",
   "/friends",
   "/games",
+  "/offline",
   "/leaderboard",
   "/learn",
   "/learn/practice",

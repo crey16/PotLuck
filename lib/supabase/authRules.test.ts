@@ -8,6 +8,14 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { shouldRedirectToLogin, safeNext, postAuthDestination, DEFAULT_NEXT } from "./authRules";
 
+test("shouldRedirectToLogin: the installable app's files are public (M8.10)", () => {
+  assert.equal(shouldRedirectToLogin("/offline", false), false);
+  assert.equal(shouldRedirectToLogin("/manifest.webmanifest", false), false);
+  assert.equal(shouldRedirectToLogin("/sw.js", false), false);
+  // Prefix, not substring: a lookalike route is still protected.
+  assert.equal(shouldRedirectToLogin("/offline-stats", false), true);
+});
+
 test("shouldRedirectToLogin: protected paths redirect when signed out", () => {
   assert.equal(shouldRedirectToLogin("/drill/outs", false), true);
   assert.equal(shouldRedirectToLogin("/", false), true);

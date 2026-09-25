@@ -1,6 +1,7 @@
-import type { Metadata } from "next";
+import type { Metadata, Viewport } from "next";
 import { cookies, headers } from "next/headers";
 import { PerfReporter } from "@/components/perf/PerfReporter";
+import { PwaShell } from "@/components/pwa/PwaShell";
 import { REQUEST_ID_HEADER } from "@/lib/observability/requestId";
 import { timeServerRead } from "@/lib/observability/serverTiming";
 import { Barlow, Barlow_Condensed } from "next/font/google";
@@ -28,6 +29,26 @@ const barlowCondensed = Barlow_Condensed({
 export const metadata: Metadata = {
   title: "PotLuck",
   description: "Learn poker decisions, drill the math, and explore practical reference ranges.",
+  manifest: "/manifest.webmanifest",
+  icons: { apple: "/icons/apple-touch-icon.png" },
+  appleWebApp: { capable: true, title: "PotLuck", statusBarStyle: "default" },
+};
+
+/**
+ * `viewportFit: "cover"` lets the page run under the notch and home bar of an
+ * installed app; the safe-area padding in globals.css is what keeps the
+ * header and the bottom of the page out from under them. Both are M8.10 and
+ * both are no-ops in a browser tab. The theme colour is the page background
+ * per scheme, so the status bar of the standalone shell matches the body.
+ */
+export const viewport: Viewport = {
+  width: "device-width",
+  initialScale: 1,
+  viewportFit: "cover",
+  themeColor: [
+    { media: "(prefers-color-scheme: light)", color: "#e9edf3" },
+    { media: "(prefers-color-scheme: dark)", color: "#15171a" },
+  ],
 };
 
 /**
@@ -109,6 +130,7 @@ export default async function RootLayout({
         <SiteHeader signedIn={signedIn} identity={identity} />
         {children}
         <PerfReporter requestId={requestId} />
+        <PwaShell />
       </body>
     </html>
   );

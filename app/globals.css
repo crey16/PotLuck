@@ -2172,3 +2172,31 @@ body:has(.auth-mesh) .ambient-wash i:nth-child(6) { background: var(--wash-d); }
   /* The /ranges scenario picker — the primary control on that page. */
   .scen { min-height: 44px; }
 }
+
+/* — installable app (M8.10) — */
+/* Safe areas. Only meaningful under `viewport-fit=cover`, i.e. the installed
+   shell on a notched phone; in a browser tab every env() is 0. The header is
+   sticky, so it is the one element that has to own the top inset. */
+@media (display-mode: standalone) {
+  .site-header .inner { padding-top: calc(var(--space-3) + env(safe-area-inset-top)); }
+  body { padding-bottom: env(safe-area-inset-bottom); }
+}
+@media (max-width: 640px) {
+  .site-header .inner {
+    padding-left: max(var(--space-4), env(safe-area-inset-left));
+    padding-right: max(var(--space-4), env(safe-area-inset-right));
+  }
+}
+/* The update / install bar. Fixed to the bottom, inside the home-bar inset,
+   and it never covers a control the player is about to tap: the app's
+   primary actions all sit in flowing content above it. */
+.pwa-bar {
+  position: fixed; left: 0; right: 0; bottom: 0; z-index: 40;
+  display: flex; align-items: center; gap: var(--space-3); flex-wrap: wrap;
+  padding: var(--space-3) max(var(--space-4), env(safe-area-inset-left))
+           calc(var(--space-3) + env(safe-area-inset-bottom)) max(var(--space-4), env(safe-area-inset-right));
+  background: var(--surface); border-top: 1px solid var(--color-divider);
+  font-size: 14px;
+}
+.pwa-bar span { flex: 1 1 200px; }
+.offline-page { padding-top: var(--space-8); }
