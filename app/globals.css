@@ -434,7 +434,8 @@ img { display: block; max-width: 100%; }
   .reference-leaks { grid-template-columns: minmax(0, 1fr); }
   .reference-tables section { min-width: 0; }
   .reference-tables .table { min-width: 0; table-layout: fixed; font-size: 12px; }
-  .reference-tables .table th { padding: 4px 3px; font-size: 8px; letter-spacing: .04em; }
+  /* 10px is the system's mono-label floor; 8px was unreadable on a phone. */
+  .reference-tables .table th { padding: 4px 3px; font-size: 10px; letter-spacing: .02em; white-space: normal; overflow-wrap: anywhere; }
   .reference-tables .table td { padding: 5px 3px; }
 }
 
@@ -505,14 +506,32 @@ img { display: block; max-width: 100%; }
     overflow-x: auto;
     border-top: 1px solid var(--color-divider);
     scrollbar-width: none;
+    /* Clearance so the last item is fully readable once scrolled to the
+       end — the fade below overlays this padding, not the label. */
+    padding-right: 28px;
+    -webkit-overflow-scrolling: touch;
   }
   .site-nav::-webkit-scrollbar { display: none; }
+  /* Scroll affordance: a sticky fade at the right edge tells the thumb that
+     the strip continues (M8.9A audit: REFERENCE was clipped at 390px with
+     nothing to say so). Sticky inside the scroll container, so it stays at
+     the edge while the items move under it. */
+  .site-nav::after {
+    content: ""; position: sticky; right: 0; flex: none; align-self: stretch;
+    width: 28px; margin-left: -28px; pointer-events: none;
+    background: linear-gradient(to right, transparent, var(--surface));
+  }
   .site-nav .nav-btn {
     flex: none;
-    padding: 7px 9px;
+    /* 44px tap target: 12.5px type + 2 × 12px padding + border. */
+    padding: 12px 9px 11px;
+    min-height: 44px;
     font-size: 12.5px;
   }
-  .site-nav .nav-btn::after { left: 9px; right: 9px; }
+  .site-nav .nav-btn::after { left: 9px; right: 9px; bottom: 6px; }
+  /* Breadcrumb "Learn" link is 10px mono type; give it a 44px hit area
+     without moving the text. */
+  .learn-breadcrumb a { display: inline-block; padding: 17px 8px; margin: -17px -8px; }
 }
 
 /* — menus (account, all drills) — */

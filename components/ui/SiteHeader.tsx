@@ -210,6 +210,16 @@ export function SiteHeader({ signedIn, identity }: SiteHeaderProps) {
   const router = useRouter();
   const [acctOpen, setAcctOpen] = useState(false);
   const menuRef = useRef<HTMLDivElement | null>(null);
+  const navRef = useRef<HTMLElement | null>(null);
+  // On a phone the nav is a horizontal strip that scrolls; keep the current
+  // route's item in view so a player on /reference is not looking at a strip
+  // whose highlighted tab is off the right edge. Desktop: no overflow, no-op.
+  useEffect(() => {
+    const nav = navRef.current;
+    if (!nav || nav.scrollWidth <= nav.clientWidth) return;
+    const current = nav.querySelector<HTMLElement>('[aria-current="page"]');
+    current?.scrollIntoView({ block: "nearest", inline: "center" });
+  }, [pathname]);
   // Present whenever the layout is signed in. Narrowed here so the JSX below
   // reads as one condition rather than repeating the guard at four sites.
   const pending = signedIn ? identity : undefined;
@@ -284,7 +294,7 @@ export function SiteHeader({ signedIn, identity }: SiteHeaderProps) {
         </div>
 
         {signedIn && (
-          <nav className="site-nav" aria-label="Primary" style={{ display: "flex", gap: 2 }}>
+          <nav ref={navRef} className="site-nav" aria-label="Primary" style={{ display: "flex", gap: 2 }}>
             {NAV.map((n) => (
               <Link
                 key={n.href}
