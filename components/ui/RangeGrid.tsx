@@ -207,7 +207,7 @@ export function RangeGrid({ scenarioId, source, highlight }: RangeGridProps) {
       <div
         style={{
           display: "flex", justifyContent: "space-between", marginTop: "var(--space-3)",
-          fontFamily: "var(--font-mono)", fontSize: 10, letterSpacing: ".08em",
+          fontSize: 11, fontWeight: 600, letterSpacing: ".06em",
           textTransform: "uppercase",
           color: "color-mix(in srgb, var(--color-text) 55%, transparent)",
         }}

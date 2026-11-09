@@ -161,7 +161,7 @@ export function LessonPlayer({
       <main className="page-narrow lesson-finish-page">
         <section className="blueprint lesson-finish">
           <div className="lesson-complete-mark" aria-hidden="true">✓</div>
-          <div className="mono-label accent">Lesson complete</div>
+          <div className="label accent">Lesson complete</div>
           <h1>{lesson.title}</h1>
           <p className="text-dim">
             {lessonCompletion.already_completed
@@ -209,13 +209,13 @@ export function LessonPlayer({
       <div className="lesson-player-grid">
         <section>
           <div className="lesson-screen-meta">
-            <span className="tag tag-outline tag-mono">
+            <span className="tag tag-outline">
               {screen.type === "question" ? "Knowledge check" : screen.type}
             </span>
-            {initiallyCompleted && <span className="tag tag-neutral tag-mono">Replay</span>}
+            {initiallyCompleted && <span className="tag tag-neutral">Replay</span>}
           </div>
           <article className={`blueprint lesson-content${screen.type === "recap" ? " recap" : ""}`}>
-            {screen.type === "recap" && <div className="mono-label accent">Key takeaway</div>}
+            {screen.type === "recap" && <div className="label accent">Key takeaway</div>}
             <LessonMarkdown>{screen.content}</LessonMarkdown>
           </article>
 
@@ -301,7 +301,6 @@ export function LessonPlayer({
 
         <aside className="lesson-rail">
           <div className="blueprint lesson-rail-card">
-            <div className="mono-label">Lesson</div>
             <h1>{lesson.title}</h1>
             <div className="lesson-rail-meta">
               <span>{lessonTypeLabel(lesson.type)}</span>
@@ -310,7 +309,7 @@ export function LessonPlayer({
             </div>
           </div>
           <div className="blueprint lesson-outline">
-            <div className="mono-label">Outline</div>
+            <div className="label">Outline</div>
             {screens.map((item, index) => (
               <div
                 className={`lesson-outline-row${index === screenIndex ? " current" : ""}${index < screenIndex ? " done" : ""}`}

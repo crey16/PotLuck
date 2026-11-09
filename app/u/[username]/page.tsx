@@ -95,7 +95,7 @@ export default async function ProfilePage({
             {profile.username.slice(0, 1)}
           </span>
           <div style={{ flex: 1, minWidth: 220 }}>
-            <div className="mono-label accent" style={{ marginBottom: 4 }}>
+            <div className="label accent" style={{ marginBottom: 4 }}>
               @{profile.username}
               {!profile.is_public && " · private"}
             </div>
@@ -105,14 +105,7 @@ export default async function ProfilePage({
                 {profile.bio}
               </p>
             )}
-            <div
-              style={{
-                display: "flex", gap: "var(--space-4)", flexWrap: "wrap",
-                fontFamily: "var(--font-mono)", fontSize: 11, letterSpacing: ".08em",
-                textTransform: "uppercase",
-                color: "color-mix(in srgb, var(--color-text) 65%, transparent)",
-              }}
-            >
+            <div className="label" style={{ display: "flex", gap: "var(--space-4)", flexWrap: "wrap" }}>
               <span>Level {profile.level}</span>
               <span>{profile.xp.toLocaleString()} XP</span>
               <span>{profile.streak_count}-day streak</span>
@@ -157,7 +150,7 @@ export default async function ProfilePage({
         </>
       ) : (
         <div className="blueprint" style={{ padding: "var(--space-4)" }}>
-          <div className="mono-label" style={{ marginBottom: 6 }}>Stats</div>
+          <div className="label" style={{ marginBottom: 6 }}>Stats</div>
           <p className="text-dim" style={{ margin: 0 }}>
             Skill strengths and activity are visible to friends.
           </p>

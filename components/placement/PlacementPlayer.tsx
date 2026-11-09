@@ -144,7 +144,7 @@ export function PlacementPlayer({ seed: initialSeed }: PlacementPlayerProps) {
     return (
       <main className="page-narrow placement-page">
         <section className="blueprint placement-result">
-          <div className="mono-label accent">Placement complete</div>
+          <div className="label accent">Placement complete</div>
           <h1>
             {correct} of {result.answered} right.
           </h1>
@@ -165,7 +165,7 @@ export function PlacementPlayer({ seed: initialSeed }: PlacementPlayerProps) {
                   <span>{score.tag.replaceAll("_", " ")}</span>
                   <strong>
                     {score.correct}/{score.asked}
-                    {score.unsure > 0 && <em> · {score.unsure} not sure</em>}
+                    {score.unsure > 0 && <span className="unsure"> · {score.unsure} not sure</span>}
                   </strong>
                 </div>
               ))}
@@ -193,7 +193,7 @@ export function PlacementPlayer({ seed: initialSeed }: PlacementPlayerProps) {
     <main className="page-narrow placement-page">
       <header className="placement-head">
         <div>
-          <div className="mono-label accent">Placement · one time, no XP</div>
+          <div className="label accent">Placement · one time, no XP</div>
           <h1>Nine questions, so we can start you in the right place.</h1>
           <p className="text-dim">
             Answer honestly — <b>Not sure</b> is a real answer here and tells us more than a

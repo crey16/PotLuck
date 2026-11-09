@@ -34,7 +34,7 @@ export async function RecommendedNext({
   return (
     <div className="blueprint home-learn-next">
       <div>
-        <div className="mono-label accent">Recommended next</div>
+        <div className="label accent">Recommended next</div>
         <h3>
           {recommendation.lesson?.title ??
             (recommendation.type === "scenario"
@@ -64,7 +64,7 @@ export function RecommendedNextFallback() {
   return (
     <div className="blueprint home-learn-next" aria-busy="true" aria-live="polite">
       <div>
-        <div className="mono-label accent">Recommended next</div>
+        <div className="label accent">Recommended next</div>
         <h3 className="text-dim">Choosing your next lesson…</h3>
         <p>Reading your progress and the skill you are weakest in.</p>
       </div>

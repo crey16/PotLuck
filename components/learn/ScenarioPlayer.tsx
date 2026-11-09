@@ -115,7 +115,7 @@ export function ScenarioPlayer({ initialScenario, filters, daily }: ScenarioPlay
       <div className="learn-breadcrumb"><Link href="/learn">Learn</Link><span>/</span><span>Practice hand</span></div>
       <header className="scenario-head">
         <div>
-          <div className="mono-label accent">Authored decision · {scenario.skill_tag.replaceAll("_", " ")}</div>
+          <div className="label accent">{scenario.skill_tag.replaceAll("_", " ")}</div>
           <h1>{content.prompt}</h1>
         </div>
         <div className="scenario-difficulty"><span>Difficulty</span><strong>{scenario.difficulty}/3</strong></div>
@@ -173,7 +173,7 @@ export function ScenarioPlayer({ initialScenario, filters, daily }: ScenarioPlay
             <span className="xp">+{result.xp_awarded + (dailyResult?.xp_awarded ?? 0)} XP</span>
           </div>
           <div className="body scenario-feedback">
-            <div><span className="mono-label">Why</span><p>{result.explanation}</p></div>
+            <div><span className="label">Why</span><p>{result.explanation}</p></div>
             <div className="note"><b>Rule of thumb </b>{result.rule_of_thumb}</div>
             {daily && dailyResult && <div className="note">Daily bonus: +{dailyResult.xp_awarded} XP{dailyResult.already_completed ? " (already claimed)" : ""}</div>}
             <div className="actions">

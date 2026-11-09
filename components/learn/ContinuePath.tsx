@@ -18,7 +18,7 @@ export function ContinuePath({ step, progress }: ContinuePathProps) {
   const done = step === null && progress.total > 0;
   return (
     <section className="blueprint continue-path">
-      <div className="mono-label accent">
+      <div className="label accent">
         {done ? "Course complete" : progress.completed === 0 ? "Start here" : "Continue where you left off"}
       </div>
       <h2>

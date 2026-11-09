@@ -289,14 +289,15 @@ img { display: block; max-width: 100%; }
 .blueprint > .corner.br { bottom: -6px; right: -6px; }
 
 /* — utility voices — */
-.mono-label {
-  font-family: var(--font-mono);
-  font-size: 10px;
-  letter-spacing: 0.12em;
+.label {
+  font-family: var(--font-body);
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.06em;
   text-transform: uppercase;
   color: var(--ink-label);
 }
-.mono-label.accent { color: var(--color-accent-700); }
+.label.accent { color: var(--color-accent-700); }
 .hatch { background-image: repeating-linear-gradient(45deg, currentColor 0 1px, transparent 1px 5px); }
 .text-dim { color: var(--ink-dim); }
 
@@ -411,7 +412,7 @@ img { display: block; max-width: 100%; }
 .tag-accent { background: var(--color-accent-100); color: var(--color-accent-800); }
 .tag-neutral { background: var(--color-neutral-100); color: var(--color-neutral-800); }
 .tag-outline { border: 1px solid var(--color-accent); color: var(--color-accent); }
-.tag-mono { font-family: var(--font-mono); font-size: 10px; letter-spacing: 0.08em; text-transform: uppercase; }
+.tag-code { font-family: var(--font-mono); }
 
 /* — tables — */
 .table { width: 100%; border-collapse: collapse; font-size: 14px; }
@@ -441,7 +442,7 @@ img { display: block; max-width: 100%; }
   .reference-leaks { grid-template-columns: minmax(0, 1fr); }
   .reference-tables section { min-width: 0; }
   .reference-tables .table { min-width: 0; table-layout: fixed; font-size: 12px; }
-  /* 10px is the system's mono-label floor; 8px was unreadable on a phone. */
+  /* 10px is the system's label floor; 8px was unreadable on a phone. */
   .reference-tables .table th { padding: 4px 3px; font-size: 10px; letter-spacing: .02em; white-space: normal; overflow-wrap: anywhere; }
   .reference-tables .table td { padding: 5px 3px; }
 }
@@ -593,7 +594,7 @@ img { display: block; max-width: 100%; }
 }
 .seat { text-align: center; }
 .seat .who {
-  font-family: var(--font-mono); font-size: 9.5px; letter-spacing: 0.12em;
+  font-size: 10.5px; font-weight: 600; letter-spacing: 0.06em;
   text-transform: uppercase; color: color-mix(in srgb, var(--color-text) 55%, transparent);
   margin-bottom: 8px;
 }
@@ -635,7 +636,7 @@ img { display: block; max-width: 100%; }
 .money-cell { padding: var(--space-3) var(--space-4); }
 .money-cell + .money-cell { border-left: 1px solid var(--color-divider); }
 .money-cell .k {
-  font-family: var(--font-mono); font-size: 9.5px; letter-spacing: 0.1em;
+  font-size: 10.5px; font-weight: 600; letter-spacing: 0.06em;
   text-transform: uppercase; color: color-mix(in srgb, var(--color-text) 55%, transparent);
 }
 .money-cell .v {
@@ -686,8 +687,8 @@ img { display: block; max-width: 100%; }
 .opt.faded { color: color-mix(in srgb, var(--color-text) 55%, transparent); }
 .opt .mark {
   margin-left: auto; display: flex; align-items: center; gap: 6px;
-  font-family: var(--font-mono); font-size: 10.5px;
-  letter-spacing: 0.1em; text-transform: uppercase;
+  font-size: 11px; font-weight: 600;
+  letter-spacing: 0.06em; text-transform: uppercase;
 }
 .opt.correct .mark { color: var(--good); }
 .opt.wrong .mark { color: var(--crit); }
@@ -768,13 +769,13 @@ img { display: block; max-width: 100%; }
 }
 .fb.no .bar .word { color: var(--crit); }
 .fb .bar .xp {
-  font-family: var(--font-mono); font-size: 11px;
-  letter-spacing: 0.08em; text-transform: uppercase; color: var(--good);
+  font-size: 11px; font-weight: 600; font-variant-numeric: tabular-nums;
+  letter-spacing: 0.06em; text-transform: uppercase; color: var(--good);
 }
 .fb.no .bar .xp { color: var(--crit); }
 .fb .bar .run {
-  margin-left: auto; font-family: var(--font-mono); font-size: 11px;
-  letter-spacing: 0.08em; text-transform: uppercase;
+  margin-left: auto; font-size: 11px; font-weight: 600; font-variant-numeric: tabular-nums;
+  letter-spacing: 0.06em; text-transform: uppercase;
   color: color-mix(in srgb, var(--color-text) 55%, transparent);
 }
 .fb .body { padding: var(--space-4); }
@@ -806,8 +807,7 @@ img { display: block; max-width: 100%; }
 
 .actions { display: flex; align-items: center; gap: var(--space-4); margin-top: var(--space-6); flex-wrap: wrap; }
 .hint {
-  font-family: var(--font-mono); font-size: 11px;
-  letter-spacing: 0.08em; text-transform: uppercase;
+  font-size: 12px;
   color: color-mix(in srgb, var(--color-text) 55%, transparent);
 }
 
@@ -862,8 +862,8 @@ img { display: block; max-width: 100%; }
 .legend-line {
   display: flex; align-items: center; gap: var(--space-6); flex-wrap: wrap;
   margin-bottom: var(--space-3);
-  font-family: var(--font-mono); font-size: 10.5px;
-  letter-spacing: 0.08em; text-transform: uppercase;
+  font-size: 11px; font-weight: 600;
+  letter-spacing: 0.06em; text-transform: uppercase;
 }
 .legend-line .sw { width: 14px; height: 14px; border-radius: 3px; display: inline-block; }
 
@@ -904,7 +904,7 @@ img { display: block; max-width: 100%; }
   padding-bottom: var(--space-4); border-bottom: 1px solid var(--color-divider);
 }
 .pf-group { display: flex; align-items: center; gap: var(--space-1); flex-wrap: wrap; }
-.pf-group .mono-label { margin-right: var(--space-1); }
+.pf-group .label { margin-right: var(--space-1); }
 .pf-group input[type="range"] {
   /* Wide enough that a 1bb step is a distinct target rather than a nudge. */
   width: 190px; accent-color: var(--color-accent);
@@ -1227,9 +1227,7 @@ img { display: block; max-width: 100%; }
   font-size: 13.5px;
 }
 .placement-scores strong { font-family: var(--font-mono); font-size: 13px; }
-.placement-scores em {
-  font-style: normal; color: var(--warn); font-size: 11.5px;
-}
+.placement-scores .unsure { color: var(--warn); font-size: 11.5px; }
 .placement-actions { display: flex; gap: var(--space-3); flex-wrap: wrap; }
 
 .learn-page { padding-top: var(--space-8); }
@@ -1399,7 +1397,7 @@ img { display: block; max-width: 100%; }
 .lesson-rail-card h1 { margin: 4px 0 var(--space-3); font-size: 25px; line-height: 1.05; letter-spacing: -.01em; }
 .lesson-rail-meta { display: flex; flex-wrap: wrap; gap: 5px; }
 .lesson-rail-meta span { border: 1px solid var(--color-divider); border-radius: 999px; padding: 3px 8px; font: 9.5px var(--font-mono); letter-spacing: .07em; text-transform: uppercase; }
-.lesson-outline > .mono-label { margin-bottom: var(--space-2); }
+.lesson-outline > .label { margin-bottom: var(--space-2); }
 .lesson-outline-row { display: grid; grid-template-columns: 28px 1fr; gap: var(--space-2); padding: 7px 0; border-bottom: 1px solid var(--color-divider); color: color-mix(in srgb, var(--color-text) 50%, transparent); }
 .lesson-outline-row span { font: 10px var(--font-mono); }
 .lesson-outline-row b { font: 600 13px var(--font-heading); letter-spacing: -.005em; }
@@ -1418,7 +1416,7 @@ img { display: block; max-width: 100%; }
 .lesson-finish-actions { display: flex; justify-content: center; gap: var(--space-3); margin-top: var(--space-6); }
 
 .daily-page { padding-top: calc(var(--space-8) * 1.5); }
-.daily-kicker { max-width: 780px; margin: 0 auto var(--space-3); display: flex; justify-content: space-between; font: 10px var(--font-mono); letter-spacing: .1em; text-transform: uppercase; }
+.daily-kicker { max-width: 780px; margin: 0 auto var(--space-3); display: flex; justify-content: space-between; font-size: 11px; font-weight: 600; letter-spacing: .06em; text-transform: uppercase; color: var(--ink-label); }
 .daily-feature { max-width: 780px; margin: 0 auto; padding: clamp(28px, 6vw, 58px); border-color: var(--color-accent); }
 .daily-feature-top { display: flex; justify-content: space-between; align-items: flex-start; gap: var(--space-8); }
 .daily-feature h1 { max-width: 13ch; margin: var(--space-3) 0 var(--space-6); font-size: clamp(40px, 7vw, 62px); line-height: .94; letter-spacing: -.02em; }
@@ -1738,7 +1736,7 @@ body:has(.auth-mesh) .ambient-wash i:nth-child(6) { background: var(--wash-d); }
   position: absolute; left: 50%; top: 45%; transform: translate(-50%, -50%);
   display: flex; flex-direction: column; align-items: center; gap: var(--space-2);
 }
-.pt-spot { letter-spacing: .12em; opacity: .7; }
+.pt-spot { opacity: .7; }
 .pt-pot { display: flex; align-items: baseline; gap: 7px; }
 .pt-pot strong { font-family: var(--font-heading); font-weight: 600; font-size: 21px; }
 .pt-board { display: flex; gap: 4px; min-height: 46px; }
@@ -1858,7 +1856,7 @@ body:has(.auth-mesh) .ambient-wash i:nth-child(6) { background: var(--wash-d); }
 /* — play table: stage and skip hint — */
 .pt-stage { position: relative; }
 .pt-skip {
-  text-align: center; opacity: .6; letter-spacing: .12em;
+  text-align: center; opacity: .6;
   margin: calc(var(--space-2) * -1) 0 var(--space-3);
 }
 
@@ -1943,7 +1941,6 @@ body:has(.auth-mesh) .ambient-wash i:nth-child(6) { background: var(--wash-d); }
   display: flex; flex-wrap: wrap; gap: var(--space-3);
   padding-bottom: var(--space-3); margin-bottom: var(--space-3);
   border-bottom: 1px solid var(--color-divider);
-  letter-spacing: .06em;
 }
 .pt-verdict {
   display: flex; align-items: center; gap: var(--space-3); flex-wrap: wrap;
@@ -2021,7 +2018,7 @@ body:has(.auth-mesh) .ambient-wash i:nth-child(6) { background: var(--wash-d); }
   .pt-street:nth-child(even) { border-left: 1px solid var(--color-divider); }
   .pt-street:nth-child(n + 3) { border-top: 1px solid var(--color-divider); }
   .pt-decision-nav { justify-content: space-between; }
-  .pt-decision-nav .mono-label { order: 3; width: 100%; text-align: center; }
+  .pt-decision-nav .label { order: 3; width: 100%; text-align: center; }
   /* Let the table fit rather than relying on the player finding a horizontal
      scroll inside a card. The bar shrinks; the percentage beside it does not,
      because that number is what makes the bar readable without colour. */

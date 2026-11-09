@@ -215,15 +215,9 @@ export function LeaderboardShell({
                     style={{ color: "var(--color-text)", fontWeight: 600, fontSize: 14 }}
                   >
                     {row.display_name ?? row.username}
-                    {isSelf && <span className="mono-label accent" style={{ marginLeft: 8 }}>You</span>}
+                    {isSelf && <span className="label accent" style={{ marginLeft: 8 }}>You</span>}
                   </Link>
-                  <div
-                    style={{
-                      fontFamily: "var(--font-mono)", fontSize: 10, letterSpacing: ".08em",
-                      textTransform: "uppercase",
-                      color: "color-mix(in srgb, var(--color-text) 55%, transparent)",
-                    }}
-                  >
+                  <div className="text-dim" style={{ fontSize: 12 }}>
                     @{row.username} · L{row.level}
                     {row.unranked && ` · ${unrankedNote}`}
                   </div>

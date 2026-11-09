@@ -26,7 +26,7 @@ export default async function ReferencePage({
         }}
       >
         <div>
-          <div className="mono-label accent" style={{ letterSpacing: ".14em", marginBottom: 6 }}>
+          <div className="label accent" style={{ marginBottom: 6 }}>
             Open from any drill with R
           </div>
           <h1 style={{ fontSize: 44, lineHeight: 1, margin: 0 }}>Reference</h1>

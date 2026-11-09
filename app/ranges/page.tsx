@@ -52,7 +52,7 @@ const PushfoldChart = dynamic(
         className="blueprint"
         style={{ minHeight: 520, display: "grid", placeItems: "center" }}
       >
-        <span className="mono-label">Loading the solved 5–20bb ranges…</span>
+        <span className="label">Loading the solved 5–20bb ranges…</span>
       </div>
     ),
   }
@@ -90,7 +90,7 @@ export default function RangesPage() {
         }}
       >
         <div>
-          <div className="mono-label accent" style={{ letterSpacing: ".14em", marginBottom: 6 }}>
+          <div className="label accent" style={{ marginBottom: 6 }}>
             {showingPushfold
               ? "169 combos · 6-max · 5–20bb · jam or fold"
               : "169 combos · 6-max · 100bb · 2.5bb opens"}
@@ -160,7 +160,7 @@ export default function RangesPage() {
         <RangeGrid scenarioId={scenarioId} highlight={DEALT_HAND} />
         <aside className="ranges-aside">
           <div className="blueprint" style={{ padding: "var(--space-4)" }}>
-            <div className="mono-label" style={{ letterSpacing: ".12em", marginBottom: 6 }}>
+            <div className="label" style={{ marginBottom: 6 }}>
               Dealt hand
             </div>
             <div style={{ display: "flex", alignItems: "center", gap: "var(--space-3)" }}>
@@ -192,7 +192,7 @@ export default function RangesPage() {
             </div>
           </div>
           <div className="blueprint" style={{ padding: "var(--space-4)" }}>
-            <div className="mono-label" style={{ letterSpacing: ".12em", marginBottom: 6 }}>
+            <div className="label" style={{ marginBottom: 6 }}>
               On a phone
             </div>
             <p style={{ fontSize: 13, margin: 0, color: "color-mix(in srgb, var(--color-text) 70%, transparent)" }}>

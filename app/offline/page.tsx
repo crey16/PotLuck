@@ -17,7 +17,7 @@ export default function OfflinePage() {
   return (
     <main className="page-narrow offline-page">
       <section className="blueprint" style={{ padding: "var(--space-6)" }}>
-        <div className="mono-label accent">No connection</div>
+        <div className="label accent">No connection</div>
         <h1 style={{ marginTop: "var(--space-2)" }}>PotLuck needs the network.</h1>
         <p className="text-dim">
           Drills, lessons, ranges and solver hands are all served live, and a

@@ -29,9 +29,6 @@ function HistoryHeader({ detail = false }: { detail?: boolean }) {
     <div className="switcher">
       <div className="left">
         <div style={{ display: "flex", flexDirection: "column" }}>
-          <span className="mono-label accent" style={{ letterSpacing: ".12em" }}>
-            PLAY — DURABLE HISTORY
-          </span>
           <span
             style={{
               fontFamily: "var(--font-heading)", fontWeight: 600, fontSize: 24,
@@ -123,8 +120,8 @@ export function RecentPlayHistory() {
               >
                 <div>
                   <div style={{ display: "flex", gap: "var(--space-2)", flexWrap: "wrap" }}>
-                    <span className="mono-label accent">{statusCopy(hand.status)}</span>
-                    <span className="mono-label">{hand.hero_position} vs {hand.opponent_positions.join(" / ")}</span>
+                    <span className="label accent">{statusCopy(hand.status)}</span>
+                    <span className="label">{hand.hero_position} vs {hand.opponent_positions.join(" / ")}</span>
                   </div>
                   <div style={{ fontFamily: "var(--font-heading)", fontWeight: 600, fontSize: 24 }}>
                     {displayCards(hand.hero_cards)} · {displayCards([

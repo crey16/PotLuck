@@ -116,7 +116,7 @@ export function ReferenceTab() {
       >
         {FORMULAS.map((f) => (
           <div key={f.name} className="blueprint" style={{ padding: "var(--space-4)" }}>
-            <div className="mono-label accent" style={{ letterSpacing: ".12em", marginBottom: 5 }}>
+            <div className="label accent" style={{ marginBottom: 5 }}>
               {f.name}
             </div>
             <div style={{ fontFamily: "var(--font-mono)", fontSize: 15, marginBottom: 6 }}>{f.formula}</div>

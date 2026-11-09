@@ -191,7 +191,7 @@ export function StreakChip({ identity }: { identity: Promise<HeaderIdentity | nu
       title="Days played in a row"
       style={{
         display: "flex", alignItems: "center", gap: 6,
-        fontFamily: "var(--font-mono)", fontSize: 11, letterSpacing: ".06em",
+        fontSize: 12, fontWeight: 600, fontVariantNumeric: "tabular-nums",
         color: "var(--color-accent-700)",
       }}
     >
@@ -282,13 +282,7 @@ export function SiteHeader({ signedIn, identity }: SiteHeaderProps) {
           >
             PotLuck
           </Link>
-          <span
-            className="site-brand-tagline"
-            style={{
-              fontFamily: "var(--font-mono)", fontSize: 10, letterSpacing: ".12em",
-              textTransform: "uppercase", color: "var(--color-accent-700)",
-            }}
-          >
+          <span className="site-brand-tagline label accent">
             poker math
           </span>
         </div>
@@ -368,7 +362,7 @@ export function SiteHeader({ signedIn, identity }: SiteHeaderProps) {
                     padding: "var(--space-3)", zIndex: 40,
                   }}
                 >
-                  <div className="mono-label" style={{ marginBottom: 6 }}>Account</div>
+                  <div className="label" style={{ marginBottom: 6 }}>Account</div>
                   {pending && (
                     <Suspense fallback={null}>
                       <AccountMenuDetails identity={pending} />

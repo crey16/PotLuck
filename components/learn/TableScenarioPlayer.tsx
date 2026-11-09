@@ -113,7 +113,7 @@ export function TableScenarioPlayer({ initialScenario, filters }: TableScenarioP
       <div className="learn-breadcrumb"><Link href="/learn">Learn</Link><span>/</span><span>Table decision</span></div>
       <header className="scenario-head">
         <div>
-          <div className="mono-label accent">Table lab · {scenario.skill_tag.replaceAll("_", " ")} · {scenario.street}</div>
+          <div className="label accent">{scenario.skill_tag.replaceAll("_", " ")} · {scenario.street}</div>
           <h1>{scenario.prompt_title}</h1>
         </div>
         <div className="scenario-difficulty"><span>Difficulty</span><strong>{scenario.difficulty}/3</strong></div>
@@ -121,7 +121,7 @@ export function TableScenarioPlayer({ initialScenario, filters }: TableScenarioP
 
       <section className="table-blueprint felt" aria-label="Poker table situation">
         <div className="table-center">
-          <div className="mono-label">Pot now</div>
+          <div className="label">Pot now</div>
           <strong>{potAtDecision}bb</strong>
           {situation.board.length > 0 && (
             <div className="table-board" aria-label="Board cards">
@@ -158,7 +158,7 @@ export function TableScenarioPlayer({ initialScenario, filters }: TableScenarioP
 
       {situation.pre_action.length > 0 && (
         <section className="blueprint action-ledger" aria-label="Action before your decision">
-          <div className="mono-label">Action before you</div>
+          <div className="label">Action before you</div>
           <ol>
             {situation.pre_action.map((action, index) => <li key={`${action.seat}-${index}`}>{actionLabel(action)}</li>)}
           </ol>
@@ -196,7 +196,7 @@ export function TableScenarioPlayer({ initialScenario, filters }: TableScenarioP
             <span className="xp">+{result.xp_awarded} XP</span>
           </div>
           <div className="body scenario-feedback">
-            <div><span className="mono-label">Why</span><p>{result.explanation}</p></div>
+            <div><span className="label">Why</span><p>{result.explanation}</p></div>
             <div className="note"><b>Rule of thumb </b>{result.rule_of_thumb}</div>
             <div className="actions">
               <button className="btn btn-primary blueprint btn-caps" onClick={() => void handleNext()} disabled={nextPending}>

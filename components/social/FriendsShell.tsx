@@ -63,13 +63,7 @@ function PersonPlate({
         <Link href={`/u/${username}`} style={{ color: "var(--color-text)", fontWeight: 600, fontSize: 14 }}>
           {displayName ?? username}
         </Link>
-        <div
-          style={{
-            fontFamily: "var(--font-mono)", fontSize: 10, letterSpacing: ".08em",
-            textTransform: "uppercase",
-            color: "color-mix(in srgb, var(--color-text) 55%, transparent)",
-          }}
-        >
+        <div className="text-dim" style={{ fontSize: 12 }}>
           @{username} · L{level} · {streak}d
         </div>
       </div>
@@ -173,7 +167,7 @@ export function FriendsShell() {
     <div style={{ display: "grid", gap: "var(--space-6)" }}>
       {hasRequests && (
         <section className="blueprint" style={{ padding: "var(--space-4)" }}>
-          <div className="mono-label" style={{ marginBottom: 6 }}>
+          <div className="label" style={{ marginBottom: 6 }}>
             Requests
           </div>
           {requests.incoming.map((request) => (
@@ -228,7 +222,7 @@ export function FriendsShell() {
                 {rowError?.key === `out-${request.id}` && (
                   <span style={{ color: "var(--warn)", fontSize: 12 }}>{rowError.message}</span>
                 )}
-                <span className="mono-label">Sent</span>
+                <span className="label">Sent</span>
                 <button
                   className="btn btn-secondary btn-caps"
                   onClick={() =>
@@ -250,7 +244,7 @@ export function FriendsShell() {
       )}
 
       <section className="blueprint" style={{ padding: "var(--space-4)" }}>
-        <div className="mono-label" style={{ marginBottom: 6 }}>
+        <div className="label" style={{ marginBottom: 6 }}>
           Friends · {friends.length}
         </div>
         {friends.length === 0 ? (
@@ -294,7 +288,7 @@ export function FriendsShell() {
       </section>
 
       <section className="blueprint" style={{ padding: "var(--space-4)" }}>
-        <div className="mono-label" style={{ marginBottom: 6 }}>
+        <div className="label" style={{ marginBottom: 6 }}>
           Add friends
         </div>
         <input
@@ -321,10 +315,10 @@ export function FriendsShell() {
                 <span style={{ color: "var(--warn)", fontSize: 12 }}>{rowError.message}</span>
               )}
               {result.relationship === "friends" && (
-                <span className="mono-label">Friends</span>
+                <span className="label">Friends</span>
               )}
               {result.relationship === "pending_outgoing" && (
-                <span className="mono-label">Requested</span>
+                <span className="label">Requested</span>
               )}
               {(result.relationship === "none" ||
                 result.relationship === "pending_incoming") && (

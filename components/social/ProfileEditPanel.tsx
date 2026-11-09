@@ -52,7 +52,7 @@ export function ProfileEditPanel({ initial }: { initial: ProfileEditInitial }) {
           Edit profile
         </button>
         {saved && (
-          <span className="mono-label" style={{ color: "var(--color-accent-700)" }}>Saved</span>
+          <span className="label" style={{ color: "var(--color-accent-700)" }}>Saved</span>
         )}
       </div>
     );
@@ -60,9 +60,9 @@ export function ProfileEditPanel({ initial }: { initial: ProfileEditInitial }) {
 
   const labelStyle = {
     display: "block",
-    fontFamily: "var(--font-mono)",
-    fontSize: 10,
-    letterSpacing: ".1em",
+    fontSize: 11,
+    fontWeight: 600,
+    letterSpacing: ".06em",
     textTransform: "uppercase",
     color: "color-mix(in srgb, var(--color-text) 60%, transparent)",
     marginBottom: 4,

@@ -66,7 +66,7 @@ export async function LeaderboardPanel() {
 export function LeaderboardPanelFallback() {
   return (
     <div className="blueprint" style={{ padding: "var(--space-6)" }} aria-busy="true" aria-live="polite">
-      <span className="mono-label accent">Loading</span>
+      <span className="label accent">Loading</span>
       <p className="text-dim" style={{ margin: "var(--space-3) 0 0" }}>
         Counting XP across every account…
       </p>

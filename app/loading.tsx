@@ -7,7 +7,7 @@
 export default function Loading() {
   return (
     <main className="page" aria-busy="true">
-      <span className="mono-label accent" style={{ letterSpacing: ".14em" }}>
+      <span className="label accent">
         Loading…
       </span>
     </main>

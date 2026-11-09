@@ -445,7 +445,7 @@ export function GroupShell({ groupId }: { groupId: string }) {
             <div className="blueprint" style={{ padding: "var(--space-4)", display: "grid", gap: "var(--space-3)" }}>
               <strong>Invite</strong>
               <div style={{ display: "flex", alignItems: "center", gap: "var(--space-2)" }}>
-                <code className="tag tag-mono" style={{ fontSize: 16, letterSpacing: 2 }}>
+                <code className="tag tag-code" style={{ fontSize: 16, letterSpacing: 2 }}>
                   {group.invite_code}
                 </code>
                 <button

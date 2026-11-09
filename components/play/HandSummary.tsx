@@ -107,7 +107,7 @@ export function HandSummary({ model, onRepeatHand, onPlayFrom, busy = false }: H
   if (total === 0) {
     return (
       <section className="blueprint" style={{ padding: "var(--space-6)" }}>
-        <div className="mono-label accent">Hand review</div>
+        <div className="label accent">Hand review</div>
         <p className="text-dim" style={{ margin: "var(--space-2) 0 0" }}>
           No decisions were recorded for this hand.
         </p>
@@ -120,7 +120,7 @@ export function HandSummary({ model, onRepeatHand, onPlayFrom, busy = false }: H
       {/* — score header — */}
       <header className="pt-review-head">
         <div className="pt-score">
-          <div className="mono-label accent">GTO score</div>
+          <div className="label accent">GTO score</div>
           <div className="pt-score-value">
             {score.score === null ? "—" : score.score}
             {score.score !== null && <span className="pt-score-max">/100</span>}
@@ -220,7 +220,7 @@ export function HandSummary({ model, onRepeatHand, onPlayFrom, busy = false }: H
             >
               ‹ Prev
             </button>
-            <span className="mono-label">
+            <span className="label">
               Decision {index + 1} of {total} · {STREET_LABEL[decision.street]}
             </span>
             <button
@@ -234,7 +234,7 @@ export function HandSummary({ model, onRepeatHand, onPlayFrom, busy = false }: H
           </div>
 
           {/* Context stays visible while a node is inspected — M10D. */}
-          <div className="pt-decision-context mono-label">
+          <div className="pt-decision-context label">
             <span>Board {decision.board.length ? decision.board.join(" ") : "—"}</span>
             <span>Pot {bbText(decision.potBb, 1)}</span>
             {decision.toCallBb !== null && decision.toCallBb > 0 && (

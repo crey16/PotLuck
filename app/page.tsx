@@ -98,9 +98,6 @@ export default async function Home() {
   if (!supabaseConfigured()) {
     return (
       <main className="page">
-        <div className="mono-label accent" style={{ marginBottom: "var(--space-3)" }}>
-          Poker math trainer
-        </div>
         <h1 style={{ fontSize: 52, lineHeight: 0.95 }}>Learn the numbers until they are automatic.</h1>
         <p className="text-dim" style={{ maxWidth: "52ch" }}>
           Supabase is not configured — add <code>.env.local</code> to enable accounts.{" "}
@@ -180,12 +177,8 @@ export default async function Home() {
               : "Start a mixed drill and PotLuck will find the skill to work on today."}
           </p>
           <div
-            style={{
-              display: "flex", alignItems: "baseline", justifyContent: "space-between",
-              fontFamily: "var(--font-mono)", fontSize: 11, letterSpacing: ".08em",
-              textTransform: "uppercase",
-              color: "color-mix(in srgb, var(--color-text) 60%, transparent)", marginBottom: 5,
-            }}
+            className="label"
+            style={{ display: "flex", alignItems: "baseline", justifyContent: "space-between", marginBottom: 5 }}
           >
             <span>{xp.toLocaleString()} XP total</span>
             <span>{xpToNext} XP to level {level + 1}</span>
@@ -215,7 +208,7 @@ export default async function Home() {
 
         <div className="home-tiles">
           <div className="blueprint stat-tile">
-            <div className="mono-label">Day streak</div>
+            <div className="label">Day streak</div>
             <div className="big">
               {profile?.streak ?? 0}{" "}
               <span style={{ fontSize: 15, color: "color-mix(in srgb, var(--color-text) 55%, transparent)" }}>
@@ -225,7 +218,7 @@ export default async function Home() {
             <div className="small">Days played in a row. Answer once today to keep it.</div>
           </div>
           <div className="blueprint stat-tile">
-            <div className="mono-label">All-time accuracy</div>
+            <div className="label">All-time accuracy</div>
             <div className="big">
               {accuracy !== null ? (
                 <>
@@ -247,7 +240,7 @@ export default async function Home() {
             style={{ gridColumn: "span 2", display: "flex", gap: "var(--space-4)", alignItems: "center" }}
           >
             <div style={{ flex: 1 }}>
-              <div className="mono-label" style={{ color: "var(--warn)" }}>Weakest skill</div>
+              <div className="label" style={{ color: "var(--warn)" }}>Weakest skill</div>
               <div
                 style={{
                   fontFamily: "var(--font-heading)", fontWeight: 600, fontSize: 24,
@@ -292,11 +285,8 @@ export default async function Home() {
             </div>
             {weakest && (
               <div
-                style={{
-                  fontFamily: "var(--font-mono)", fontSize: 10.5, letterSpacing: ".08em",
-                  textTransform: "uppercase", color: "var(--warn)", marginTop: "var(--space-3)",
-                  display: "flex", alignItems: "center", gap: 7,
-                }}
+                className="label"
+                style={{ color: "var(--warn)", marginTop: "var(--space-3)", display: "flex", alignItems: "center", gap: 7 }}
               >
                 <span className="hatch" style={{ width: 16, height: 10, border: "1px solid var(--warn)", display: "inline-block" }} />
                 Hatched + flagged = weakest tag, not colour alone
@@ -315,7 +305,7 @@ export default async function Home() {
           </span>
         </div>
         <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(258px, 1fr))", gap: "var(--space-4)" }}>
-          {drillOrder.map((t, i) => {
+          {drillOrder.map((t) => {
             const isMixed = t === "mixed";
             const stat = isMixed ? null : stats.kinds[t as DrillKind];
             const answers = isMixed ? stats.totalAttempts : stat!.attempts;
@@ -323,13 +313,8 @@ export default async function Home() {
             const lvl = isMixed ? mixedLevel : stat!.level;
             return (
               <Link key={t} href={drillHref(t)} className="blueprint drill-card">
-                <div style={{ display: "flex", alignItems: "baseline", justifyContent: "space-between" }}>
-                  <span className="mono-label accent" style={{ letterSpacing: ".12em" }}>
-                    DRILL {String(i + 1).padStart(2, "0")}
-                  </span>
-                  <span className="mono-label" style={{ letterSpacing: ".08em" }}>
-                    {answers > 0 ? `${answers} ANSWERS` : "NEW"}
-                  </span>
+                <div className="label" style={{ fontVariantNumeric: "tabular-nums" }}>
+                  {answers > 0 ? `${answers} answers` : "New"}
                 </div>
                 <div className="title">{isMixed ? "Mixed drill" : KIND_LABELS[t as DrillKind]}</div>
                 <div className="desc">{DRILL_DESCRIPTIONS[t as DrillKind | "mixed"]}</div>
@@ -350,13 +335,13 @@ export default async function Home() {
                         "—"
                       )}
                     </div>
-                    <div className="mono-label" style={{ fontSize: 9.5, letterSpacing: ".1em" }}>
+                    <div className="label">
                       accuracy
                     </div>
                   </div>
                   <div style={{ textAlign: "right" }}>
                     <Pips level={lvl} />
-                    <div className="mono-label" style={{ fontSize: 9.5, letterSpacing: ".08em" }}>
+                    <div className="label">
                       lvl {lvl} · {LEVEL_LABELS[lvl]}
                     </div>
                   </div>
@@ -378,13 +363,13 @@ export default async function Home() {
             <RecommendedNext recommendation={recommendation} />
           </Suspense>
           <Link href="/daily" className="blueprint home-daily">
-            <div className="mono-label">Daily lesson</div>
+            <div className="label">Daily lesson</div>
             <strong>One focused decision</strong>
             <span>Changes at midnight ET · +15 XP</span>
             <b>Open daily →</b>
           </Link>
           <Link href="/learn" className="blueprint home-course-link">
-            <div className="mono-label">Full course</div>
+            <div className="label">Full course</div>
             <strong>5 modules · 20 lessons</strong>
             <span>Foundations through bankroll discipline</span>
             <b>View map →</b>
@@ -401,14 +386,7 @@ export default async function Home() {
           </div>
           <ActivityHeatmap weeks={weeks} />
           <div style={{ display: "flex", alignItems: "center", gap: "var(--space-4)", marginTop: "var(--space-4)", flexWrap: "wrap" }}>
-            <div
-              style={{
-                display: "flex", alignItems: "center", gap: 5,
-                fontFamily: "var(--font-mono)", fontSize: 10, letterSpacing: ".08em",
-                textTransform: "uppercase",
-                color: "color-mix(in srgb, var(--color-text) 55%, transparent)",
-              }}
-            >
+            <div className="label" style={{ display: "flex", alignItems: "center", gap: 5 }}>
               none
               <span className="heat-cell empty" style={{ width: 13, height: 13, display: "inline-block" }} />
               <span className="heat-cell" style={{ width: 13, height: 13, display: "inline-block", background: "color-mix(in srgb, var(--color-accent) 25%, transparent)" }} />
@@ -418,12 +396,7 @@ export default async function Home() {
               120+ xp
             </div>
             {(profile?.streak ?? 0) > 0 && (
-              <div
-                style={{
-                  fontFamily: "var(--font-mono)", fontSize: 10, letterSpacing: ".08em",
-                  textTransform: "uppercase", color: "var(--color-accent-700)",
-                }}
-              >
+              <div className="label accent">
                 last {profile!.streak} day{profile!.streak === 1 ? "" : "s"} played — streak live
               </div>
             )}
@@ -441,7 +414,6 @@ export default async function Home() {
               display: "flex", flexDirection: "column", gap: "var(--space-2)",
             }}
           >
-            <div className="mono-label" style={{ fontSize: 10, letterSpacing: ".12em" }}>Live</div>
             <div style={{ fontFamily: "var(--font-heading)", fontWeight: 600, fontSize: 20, lineHeight: 1.15 }}>
               Friends · leaderboards
             </div>

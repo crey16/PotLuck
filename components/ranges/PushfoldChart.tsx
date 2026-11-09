@@ -122,7 +122,7 @@ export function PushfoldChart() {
         </div>
 
         <div className="pf-group" role="group" aria-label={mode === "jam" ? "Your seat" : "Who jammed"}>
-          <span className="mono-label">{mode === "jam" ? "Seat" : "Jammer"}</span>
+          <span className="label">{mode === "jam" ? "Seat" : "Jammer"}</span>
           {SHOVE_POSITIONS.map((position) => (
             <button
               key={position}
@@ -138,7 +138,7 @@ export function PushfoldChart() {
 
         {mode === "call" && (
           <div className="pf-group" role="group" aria-label="Your seat">
-            <span className="mono-label">You</span>
+            <span className="label">You</span>
             {callers.map((position) => (
               <button
                 key={position}
@@ -154,7 +154,7 @@ export function PushfoldChart() {
         )}
 
         <div className="pf-group">
-          <label className="mono-label" htmlFor="pf-depth">
+          <label className="label" htmlFor="pf-depth">
             Stack {stack}bb
           </label>
           <input

@@ -29,12 +29,11 @@ export default async function ModulePage({ params }: { params: Promise<{ moduleI
       </div>
       <header className="module-hero">
         <div>
-          <div className="mono-label accent">Module {String(data.module.order).padStart(2, "0")}</div>
           <h1>{data.module.title}</h1>
           <p>{data.module.description}</p>
         </div>
         <div className="blueprint module-progress-card">
-          <div className="mono-label">Module progress</div>
+          <div className="label">Module progress</div>
           <strong>{pct}%</strong>
           <span>{completedCount} of {data.lessons.length} lessons</span>
           <div className="meter"><i style={{ width: `${pct}%` }} /></div>

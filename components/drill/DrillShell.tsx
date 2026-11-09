@@ -346,8 +346,8 @@ export function DrillShell({
             </svg>
           </button>
           <div style={{ display: "flex", flexDirection: "column" }}>
-            <span className="mono-label accent" style={{ letterSpacing: ".12em" }}>
-              DRILL {String(drillIndex + 1).padStart(2, "0")} / {DRILL_ORDER.length}
+            <span className="label accent">
+              Drill {drillIndex + 1} of {DRILL_ORDER.length}
             </span>
             <span
               style={{
@@ -376,7 +376,7 @@ export function DrillShell({
         </div>
         <div className="right">
           <div style={{ display: "flex", flexDirection: "column", gap: 3 }}>
-            <span className="mono-label" style={{ fontSize: 9.5, letterSpacing: ".1em" }}>Opponent</span>
+            <span className="label">Opponent</span>
             <OpponentToggle mode={oppMode} onChange={handleMode} />
           </div>
           <button
@@ -393,7 +393,7 @@ export function DrillShell({
 
         {menuOpen && (
           <div className="drill-menu">
-            <div className="mono-label" style={{ letterSpacing: ".12em", marginBottom: "var(--space-3)" }}>
+            <div className="label" style={{ marginBottom: "var(--space-3)" }}>
               Pick a drill — accuracy and level are yours, all time
             </div>
             <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(210px, 1fr))", gap: "1px var(--space-4)" }}>
@@ -428,13 +428,12 @@ export function DrillShell({
                 flexWrap: "wrap", marginBottom: "var(--space-3)",
               }}
             >
-              <span className="mono-label accent" style={{ letterSpacing: ".14em" }}>
+              <span className="label accent">
                 {live?.question.kicker ?? tabLabel}
               </span>
-              {live?.question.chip && <span className="tag tag-neutral tag-mono">{live.question.chip}</span>}
-              <span className="tag tag-accent tag-mono">Level {difficulty} of 3</span>
-              {oppMode === "shown" && <span className="tag tag-outline tag-mono">Opponent face-up</span>}
-              <span className="mono-label" style={{ marginLeft: "auto", letterSpacing: ".08em" }}>
+              {live?.question.chip && <span className="tag tag-neutral">{live.question.chip}</span>}
+              <span className="tag tag-accent">Level {difficulty} of 3</span>
+              <span className="label" style={{ marginLeft: "auto" }}>
                 Hand {total + 1}
               </span>
             </div>
@@ -492,7 +491,7 @@ export function DrillShell({
 
           <div className="blueprint" style={{ padding: "var(--space-4)" }}>
             <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: "var(--space-2)" }}>
-              <span className="mono-label" style={{ letterSpacing: ".12em" }}>Difficulty</span>
+              <span className="label">Difficulty</span>
               <div className="pips wide">
                 {[1, 2, 3].map((i) => (
                   <span key={i} className={i <= difficulty ? "on" : undefined} />
@@ -532,7 +531,7 @@ export function DrillShell({
           </div>
 
           <div className="blueprint" style={{ padding: "var(--space-4)" }}>
-            <div className="mono-label" style={{ letterSpacing: ".12em", marginBottom: "var(--space-3)" }}>
+            <div className="label" style={{ marginBottom: "var(--space-3)" }}>
               Keyboard
             </div>
             <div style={{ display: "flex", flexDirection: "column", gap: 8, fontSize: 13 }}>

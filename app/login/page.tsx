@@ -167,9 +167,6 @@ function LoginForm() {
       </div>
       <main className="auth-layout">
         <div>
-          <div className="mono-label accent" style={{ letterSpacing: ".14em", marginBottom: "var(--space-3)" }}>
-            Poker math trainer
-          </div>
           <h1 style={{ fontSize: 58, lineHeight: 0.95, margin: "0 0 var(--space-4)", maxWidth: "20ch" }}>
             Learn the numbers until they are automatic.
           </h1>
@@ -179,12 +176,8 @@ function LoginForm() {
             1–4 to answer, N for the next hand.
           </p>
           <div
-            style={{
-              display: "flex", gap: "var(--space-6)", marginTop: "var(--space-6)", flexWrap: "wrap",
-              fontFamily: "var(--font-mono)", fontSize: 11, letterSpacing: ".08em",
-              textTransform: "uppercase",
-              color: "color-mix(in srgb, var(--color-text) 55%, transparent)",
-            }}
+            className="label"
+            style={{ display: "flex", gap: "var(--space-6)", marginTop: "var(--space-6)", flexWrap: "wrap" }}
           >
             <span>10 drills</span>
             <span>8 skill tags</span>
@@ -285,11 +278,8 @@ function LoginForm() {
 
               {mode === "signup" && password.length >= 6 && (
                 <div
-                  style={{
-                    fontFamily: "var(--font-mono)", fontSize: 10.5, letterSpacing: ".06em",
-                    textTransform: "uppercase", color: "var(--good)",
-                    display: "flex", alignItems: "center", gap: 6, marginBottom: "var(--space-4)",
-                  }}
+                  className="label"
+                  style={{ color: "var(--good)", display: "flex", alignItems: "center", gap: 6, marginBottom: "var(--space-4)" }}
                 >
                   <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
                     <path d="M20 6L9 17l-5-5" />

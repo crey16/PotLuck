@@ -1014,9 +1014,6 @@ export function PlayShell({ seed }: PlayShellProps) {
       <div className="switcher">
         <div className="left">
           <div style={{ display: "flex", flexDirection: "column" }}>
-            <span className="mono-label accent" style={{ letterSpacing: ".12em" }}>
-              PLAY — SOLVER PRACTICE
-            </span>
             <span
               style={{
                 fontFamily: "var(--font-heading)", fontWeight: 600, fontSize: 24,
@@ -1028,8 +1025,8 @@ export function PlayShell({ seed }: PlayShellProps) {
           </div>
         </div>
         <div className="right">
-          <span className="tag tag-neutral tag-mono">100bb · simplified tree</span>
-          <span className="tag tag-outline tag-mono">{heroSeat}</span>
+          <span className="tag tag-neutral">100bb · simplified tree</span>
+          <span className="tag tag-outline">{heroSeat}</span>
           {/* Back to setup between hands, never mid-hand: leaving a dealt
               hand would strand its incomplete server record. */}
           <button
@@ -1057,15 +1054,15 @@ export function PlayShell({ seed }: PlayShellProps) {
                 flexWrap: "wrap", marginBottom: "var(--space-3)",
               }}
             >
-              <span className="mono-label accent" style={{ letterSpacing: ".14em" }}>
+              <span className="label accent">
                 {handFinished
                   ? "Hand complete"
                   : !preflopDone
                     ? "Preflop"
                     : STREET_NAME[stripNode?.st ?? 0]}
               </span>
-              <span className="tag tag-neutral tag-mono">Hand {stats.hands + 1}</span>
-              <span className="mono-label" style={{ marginLeft: "auto", letterSpacing: ".08em" }}>
+              <span className="tag tag-neutral">Hand {stats.hands + 1}</span>
+              <span className="label" style={{ marginLeft: "auto" }}>
                 {SPOT}
               </span>
             </div>
@@ -1116,7 +1113,7 @@ export function PlayShell({ seed }: PlayShellProps) {
               />
             </div>
             {director.playing && (
-              <div className="pt-skip mono-label">press any key to skip</div>
+              <div className="pt-skip label">press any key to skip</div>
             )}
 
             <MoneyStrip items={strip} />
@@ -1124,7 +1121,7 @@ export function PlayShell({ seed }: PlayShellProps) {
             {feed.length > 0 && (
               <div style={{ margin: "0 0 var(--space-4)", display: "flex", flexDirection: "column", gap: 3 }}>
                 {feed.map((row) => (
-                  <div key={row} className="mono-label" style={{ letterSpacing: ".04em", fontSize: 11.5 }}>
+                  <div key={row} className="text-dim" style={{ fontSize: 12.5 }}>
                     {row}
                   </div>
                 ))}
@@ -1381,9 +1378,9 @@ export function PlayShell({ seed }: PlayShellProps) {
 
           <div className="blueprint" style={{ padding: "var(--space-4)" }}>
             <div style={{ display: "flex", alignItems: "center", gap: "var(--space-2)", marginBottom: "var(--space-2)" }}>
-              <div className="mono-label" style={{ letterSpacing: ".12em" }}>Hand history</div>
+              <div className="label">Hand history</div>
               <span
-                className={`tag ${persistenceMode === "remote" ? "tag-neutral" : "tag-outline"} tag-mono`}
+                className={`tag ${persistenceMode === "remote" ? "tag-neutral" : "tag-outline"}`}
                 style={{ marginLeft: "auto" }}
               >
                 {remoteHand?.status === "completed"
@@ -1418,7 +1415,7 @@ export function PlayShell({ seed }: PlayShellProps) {
           </div>
 
           <div className="blueprint" style={{ padding: "var(--space-4)" }}>
-            <div className="mono-label" style={{ letterSpacing: ".12em", marginBottom: "var(--space-2)" }}>
+            <div className="label" style={{ marginBottom: "var(--space-2)" }}>
               This spot
             </div>
             <p style={{ fontSize: 12.5, margin: 0, color: "color-mix(in srgb, var(--color-text) 70%, transparent)" }}>
@@ -1433,7 +1430,7 @@ export function PlayShell({ seed }: PlayShellProps) {
           </div>
 
           <div className="blueprint" style={{ padding: "var(--space-4)" }}>
-            <div className="mono-label" style={{ letterSpacing: ".12em", marginBottom: "var(--space-3)" }}>
+            <div className="label" style={{ marginBottom: "var(--space-3)" }}>
               Keyboard
             </div>
             <div style={{ display: "flex", flexDirection: "column", gap: 8, fontSize: 13 }}>

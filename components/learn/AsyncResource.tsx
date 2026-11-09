@@ -88,7 +88,7 @@ export function useResource<T>(load: () => Promise<T>): ResourceHandle<T> {
 export function ResourceLoading({ label }: { label: string }) {
   return (
     <div className="blueprint learn-empty" aria-live="polite" aria-busy="true">
-      <div className="mono-label accent">Loading</div>
+      <div className="label accent">Loading</div>
       <p>{label}</p>
     </div>
   );
@@ -113,7 +113,7 @@ export function ResourceUnavailable({
   const copy = unavailableCopy(error, subject);
   return (
     <div className="blueprint learn-empty" role="alert">
-      <div className="mono-label accent">Unavailable</div>
+      <div className="label accent">Unavailable</div>
       <h1>{copy.title}</h1>
       <p>{copy.detail}</p>
       {copy.action === "signin" ? (

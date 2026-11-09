@@ -86,9 +86,9 @@ export function PokerTable({
         */}
         {!selectPosition && (
           <div className="pt-center">
-            <div className="pt-spot mono-label">{spotLabel}</div>
+            <div className="pt-spot label">{spotLabel}</div>
             <div className="pt-pot">
-              <span className="mono-label">Pot</span>
+              <span className="label">Pot</span>
               <strong>{bb(potChips)}</strong>
             </div>
             <div className="pt-board">

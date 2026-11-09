@@ -18,15 +18,12 @@ export function DailyCard({ daily }: { daily: DailyContent }) {
   return (
     <>
       <div className="daily-kicker">
-        <span className="mono-label accent">Daily lesson</span>
+        <span className="label accent">{daily.content_type === "lesson" ? "Daily lesson" : "Daily practice hand"}</span>
         <span>{daily.date}</span>
       </div>
       <section className="blueprint daily-feature">
         <div className="daily-feature-top">
           <div>
-            <span className="tag tag-outline tag-mono">
-              {daily.content_type === "lesson" ? "Lesson" : "Practice hand"}
-            </span>
             <h1>{title}</h1>
           </div>
           <div className="daily-xp">

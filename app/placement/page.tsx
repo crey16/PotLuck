@@ -22,7 +22,6 @@ export default async function PlacementPage() {
     return (
       <main className="page-narrow placement-page">
         <section className="blueprint placement-result">
-          <div className="mono-label accent">Placement</div>
           <h1>Sign in to be placed.</h1>
           <p className="text-dim">
             The assessment stores your result against your account, so it needs one.

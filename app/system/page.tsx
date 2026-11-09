@@ -6,9 +6,6 @@ export default function SystemPage() {
   return (
     <main className="page">
       <div style={{ borderBottom: "1px solid var(--color-divider)", paddingBottom: "var(--space-4)", marginBottom: "var(--space-8)" }}>
-        <div className="mono-label accent" style={{ letterSpacing: ".14em", marginBottom: 6 }}>
-          Industry tokens · one accent · light and dark
-        </div>
         <h1 style={{ fontSize: 44, lineHeight: 1, margin: 0 }}>Tokens &amp; components</h1>
         <p style={{ fontSize: 14, color: "color-mix(in srgb, var(--color-text) 68%, transparent)", maxWidth: "70ch", margin: "var(--space-3) 0 0" }}>
           Light is the default; dark is a token remap of the same ramp (toggle in the header).
@@ -62,8 +59,11 @@ export default function SystemPage() {
             Barlow 15 — body copy and derivations. This is the teaching voice; it never shrinks
             below 13px.
           </div>
-          <div style={{ fontFamily: "var(--font-mono)", fontSize: 11, letterSpacing: ".1em", textTransform: "uppercase", marginTop: 8, color: "color-mix(in srgb, var(--color-text) 55%, transparent)" }}>
-            Mono 11 caps — labels, keys, money
+          <div className="label" style={{ marginTop: 8 }}>
+            Label 11 caps — section labels and tags
+          </div>
+          <div style={{ fontFamily: "var(--font-mono)", fontSize: 11, marginTop: 8, color: "color-mix(in srgb, var(--color-text) 55%, transparent)" }}>
+            Mono 11 — numbers, keys, hand notation, codes
           </div>
           <div style={{ fontFamily: "var(--font-mono)", fontSize: 18, fontVariantNumeric: "tabular-nums", marginTop: 6 }}>
             $85 ÷ $280 = 30.4%

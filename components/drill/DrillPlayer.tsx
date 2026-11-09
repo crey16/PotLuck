@@ -84,7 +84,7 @@ function Blocks({ blocks }: { blocks: ViewBlock[] }) {
 function ExplainBody({ explain }: { explain: Explain }) {
   return (
     <>
-      <div className="mono-label" style={{ letterSpacing: ".12em", marginBottom: "var(--space-2)" }}>
+      <div className="label" style={{ marginBottom: "var(--space-2)" }}>
         Working
       </div>
       <WorkTable>

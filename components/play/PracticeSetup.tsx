@@ -82,7 +82,7 @@ function ChoiceRow<T extends string | number>({
 
   return (
     <fieldset className="pt-setup-field">
-      <legend className="mono-label accent">{legend}</legend>
+      <legend className="label accent">{legend}</legend>
       {hint && <p className="pt-setup-hint">{hint}</p>}
       <div className="pt-choices">
         {offered.map((option) => {
@@ -123,9 +123,6 @@ export function PracticeSetup({ config, onChange, onStart, loading = false }: Pr
     <div className="drill-layout">
       <div>
         <section className="blueprint pt-setup">
-          <div className="mono-label accent" style={{ letterSpacing: ".14em" }}>
-            Set up your practice
-          </div>
           <h1 style={{ fontSize: 32, lineHeight: 1.06, margin: "var(--space-2) 0 var(--space-4)" }}>
             Choose the hand you want to train.
           </h1>
@@ -151,7 +148,7 @@ export function PracticeSetup({ config, onChange, onStart, loading = false }: Pr
             them as a missing feature and named a roadmap milestone for it.
           */}
           <fieldset className="pt-setup-field">
-            <legend className="mono-label accent">Your position</legend>
+            <legend className="label accent">Your position</legend>
             <p className="pt-setup-hint">
               Pick your seat. The rest of the table has folded round to the button.
             </p>
@@ -243,7 +240,7 @@ export function PracticeSetup({ config, onChange, onStart, loading = false }: Pr
 
       <aside className="drill-rail">
         <div className="blueprint" style={{ padding: "var(--space-4)" }}>
-          <div className="mono-label" style={{ letterSpacing: ".12em", marginBottom: "var(--space-3)" }}>
+          <div className="label" style={{ marginBottom: "var(--space-3)" }}>
             Solve assumptions
           </div>
           {/*
@@ -275,7 +272,7 @@ export function PracticeSetup({ config, onChange, onStart, loading = false }: Pr
               ))}
             </ul>
           )}
-          <div className="mono-label" style={{ marginTop: "var(--space-3)", overflowWrap: "anywhere" }}>
+          <div className="label" style={{ marginTop: "var(--space-3)", overflowWrap: "anywhere" }}>
             {assumptions.packId}
           </div>
         </div>

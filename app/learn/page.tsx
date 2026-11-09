@@ -2,7 +2,6 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { fetchLearningPath, fetchServerRecommendation } from "../../lib/learn/server";
 import { nextPathStep, pathProgress, recommendationHref } from "../../lib/learn/path";
-import { spellCount } from "../../lib/learn/content";
 import { ContinuePath } from "../../components/learn/ContinuePath";
 import { CourseMap } from "../../components/learn/CourseMap";
 
@@ -30,9 +29,6 @@ export default async function LearnPage() {
     <main className="page learn-page">
       <div className="learn-hero">
         <div>
-          <div className="mono-label accent">
-            {spellCount(path.modules.length)}-module course · authored lessons
-          </div>
           <h1>Learn the decision before you drill it.</h1>
           <p>
             Short reads, checks, and retries build the idea. The drill room makes it automatic.
@@ -43,7 +39,7 @@ export default async function LearnPage() {
         <div className="learn-hero-actions">
           <ContinuePath step={step} progress={progress} />
           <Link href="/daily" className="blueprint daily-mini-card">
-            <div><span className="mono-label">Daily</span><strong>One decision today</strong></div>
+            <div><span className="label">Daily</span><strong>One decision today</strong></div>
             <span>+15 XP →</span>
           </Link>
         </div>
@@ -52,7 +48,7 @@ export default async function LearnPage() {
       {recommendation.type !== "none" && (
         <section className="blueprint recommended-practice">
           <div>
-            <div className="mono-label">Recommended practice</div>
+            <div className="label">Recommended practice</div>
             <strong>
               {recommendation.lesson?.title ??
                 (recommendation.type === "scenario" ? "Authored practice hand" : "Course map")}
@@ -78,7 +74,7 @@ export default async function LearnPage() {
       {path.error && <div className="note critl" role="alert">{path.error}</div>}
       {!path.error && path.modules.length === 0 && (
         <div className="blueprint learn-empty">
-          <div className="mono-label accent">Content seed required</div>
+          <div className="label accent">Content seed required</div>
           <h2>The learning tables are ready, but empty.</h2>
           <p>Apply <code>supabase/seed.sql</code> to load the course.</p>
         </div>
@@ -99,13 +95,11 @@ export default async function LearnPage() {
 
       <div className="learn-labs-grid">
         <Link href="/learn/practice" className="blueprint learn-lab-card">
-          <div className="mono-label accent">Practice lab 01</div>
           <h2>Authored hands</h2>
           <p>Read the complete spot, commit to one choice, and get the rule behind it.</p>
           <span>Start practice →</span>
         </Link>
         <Link href="/learn/table" className="blueprint learn-lab-card">
-          <div className="mono-label accent">Practice lab 02</div>
           <h2>Table decisions</h2>
           <p>Reconstruct position, action, stack depth, and board before choosing the line.</p>
           <span>Take a seat →</span>

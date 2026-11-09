@@ -84,7 +84,7 @@ export function ActivityHeatmap({ weeks }: { weeks: HeatmapDay[][] }) {
       <div
         style={{
           display: "grid", gridTemplateRows: "repeat(7, 15px)", gap: 3,
-          fontFamily: "var(--font-mono)", fontSize: 9, letterSpacing: ".06em",
+          fontSize: 9, fontWeight: 600, letterSpacing: ".04em",
           color: "color-mix(in srgb, var(--color-text) 50%, transparent)",
           textAlign: "right", paddingTop: 1,
         }}

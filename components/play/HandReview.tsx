@@ -56,13 +56,13 @@ export function HandReview({
     <div style={{ display: "flex", flexDirection: "column", gap: "var(--space-4)" }}>
       <section className="blueprint" style={{ padding: "var(--space-6)" }}>
         <div style={{ display: "flex", gap: "var(--space-3)", flexWrap: "wrap", alignItems: "center" }}>
-          <span className={`tag ${terminal ? "tag-neutral" : "tag-outline"} tag-mono`}>
+          <span className={`tag ${terminal ? "tag-neutral" : "tag-outline"}`}>
             {statusCopy(review.status)}
           </span>
-          <span className="tag tag-outline tag-mono">
+          <span className="tag tag-outline">
             {review.hero_position} vs {review.opponent_positions.join(" / ")}
           </span>
-          <span className="mono-label" style={{ marginLeft: "auto" }}>
+          <span className="label" style={{ marginLeft: "auto" }}>
             {dateTime(review.started_at)}
           </span>
         </div>
@@ -87,7 +87,7 @@ export function HandReview({
         </div>
 
         <div
-          className="mono-label"
+          className="label"
           style={{ marginTop: "var(--space-4)", overflowWrap: "anywhere", lineHeight: 1.6 }}
         >
           Solve pack {review.solve_pack_id} · source {review.source_hand_id}
@@ -143,16 +143,16 @@ export function HandReview({
         review.decisions.map((decision) => (
           <section key={decision.id} className="blueprint" style={{ padding: "var(--space-6)" }}>
             <div style={{ display: "flex", gap: "var(--space-3)", flexWrap: "wrap", alignItems: "center" }}>
-              <span className="mono-label accent">
+              <span className="label accent">
                 Decision {decision.decision_index + 1} · {decision.street}
               </span>
-              <span className="tag tag-outline tag-mono">
+              <span className="tag tag-outline">
                 {VERDICT_LABEL[decision.verdict] ?? decision.verdict}
               </span>
-              <span className="tag tag-neutral tag-mono">
+              <span className="tag tag-neutral">
                 {gradingCopy(decision)}
               </span>
-              <span className="mono-label" style={{ marginLeft: "auto" }}>
+              <span className="label" style={{ marginLeft: "auto" }}>
                 Board {displayCards(decision.board_cards)}
               </span>
             </div>
@@ -164,19 +164,19 @@ export function HandReview({
               }}
             >
               <div>
-                <div className="mono-label">Chosen action</div>
+                <div className="label">Chosen action</div>
                 <div style={{ fontFamily: "var(--font-heading)", fontSize: 24, fontWeight: 600 }}>
                   {decision.actions.find((action) => action.is_chosen)?.action_label ?? decision.chosen_action_code}
                 </div>
               </div>
               <div>
-                <div className="mono-label">Frequency</div>
+                <div className="label">Frequency</div>
                 <div style={{ fontFamily: "var(--font-heading)", fontSize: 24, fontWeight: 600 }}>
                   {formatFrequency(decision.chosen_frequency)}
                 </div>
               </div>
               <div>
-                <div className="mono-label">EV loss</div>
+                <div className="label">EV loss</div>
                 <div style={{ fontFamily: "var(--font-heading)", fontSize: 24, fontWeight: 600 }}>
                   {formatEvLossBb(decision.ev_loss_bb)}
                 </div>
@@ -186,7 +186,7 @@ export function HandReview({
             <div style={{ overflowX: "auto" }}>
               <table style={{ width: "100%", borderCollapse: "collapse", minWidth: 570, fontSize: 14 }}>
                 <thead>
-                  <tr className="mono-label" style={{ textAlign: "left" }}>
+                  <tr className="label" style={{ textAlign: "left" }}>
                     <th style={{ padding: "8px 6px" }}>Action</th>
                     <th style={{ padding: "8px 6px" }}>Frequency</th>
                     <th style={{ padding: "8px 6px" }}>Action EV</th>
@@ -228,7 +228,7 @@ export function HandReview({
               </div>
             )}
 
-            <div className="mono-label" style={{ marginTop: "var(--space-3)", overflowWrap: "anywhere" }}>
+            <div className="label" style={{ marginTop: "var(--space-3)", overflowWrap: "anywhere" }}>
               Node {decision.solve_node_id} · {decision.grading_status.replaceAll("_", " ")} · version {decision.grading_version ?? "unversioned"}
             </div>
           </section>
