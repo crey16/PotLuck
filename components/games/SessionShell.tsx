@@ -39,6 +39,9 @@ import type {
   SettlementRecord,
 } from "@/lib/games/types";
 import { SettlePanel, SettlementList } from "./SettleUp";
+import { Disputes } from "./extras/Disputes";
+import { LiveSync } from "./extras/LiveSync";
+import { SelfEntry } from "./extras/SelfEntry";
 
 type LoadState = "loading" | "ready" | "missing" | "error";
 
@@ -494,6 +497,11 @@ export function SessionShell({
           onChanged={reload}
         />
       ) : null}
+
+      {/* Foundation slots (#2): each renders nothing until its issue lands. */}
+      <SelfEntry groupId={groupId} sessionId={sessionId} onChanged={reload} />
+      <Disputes groupId={groupId} sessionId={sessionId} onChanged={reload} />
+      <LiveSync groupId={groupId} sessionId={sessionId} onRemoteChange={reload} />
     </div>
   );
 }

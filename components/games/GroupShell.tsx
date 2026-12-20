@@ -28,6 +28,7 @@ import {
   createSession,
 } from "@/lib/games/api";
 import { listFriends } from "@/lib/social/api";
+import { TournamentsLink } from "./extras/TournamentsLink";
 import type { FriendProfile } from "@/lib/social/types";
 import type {
   GameSessionRecord,
@@ -218,6 +219,9 @@ export function GroupShell({ groupId }: { groupId: string }) {
           {players.length} on the roster
         </span>
       </div>
+
+      {/* Foundation slot (#2, filled by #13): hidden until built. */}
+      <TournamentsLink groupId={groupId} />
 
       {liveSession ? (
         <Link

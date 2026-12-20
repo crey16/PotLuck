@@ -1,4 +1,11 @@
 @import "tailwindcss";
+/* Feature partials (#2): one file per feature issue, so none of them edit
+   this file. Each is empty until its issue lands. */
+@import "./styles/features/payments.css";
+@import "./styles/features/disputes.css";
+@import "./styles/features/tournaments.css";
+@import "./styles/features/selfentry.css";
+@import "./styles/features/live.css";
 
 /* ============================================================
    PotLuck's Industry v2 design system. Light is the default; dark

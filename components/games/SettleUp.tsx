@@ -21,6 +21,7 @@ import type {
   SettlementPayload,
   SettlementRecord,
 } from "@/lib/games/types";
+import { PaymentLinks } from "./extras/PaymentLinks";
 
 function errorMessage(e: unknown): string {
   return e instanceof GamesApiError ? e.message : "Something went wrong.";
@@ -304,6 +305,12 @@ export function SettlementList({
           );
         })
       )}
+      {/* Foundation slot (#2, filled by #11): renders nothing until then. */}
+      <PaymentLinks
+        sessionId={sessionId}
+        settlements={settlements}
+        playerNames={playerNames}
+      />
       {error ? <p style={{ margin: 0, color: "var(--crit)" }}>{error}</p> : null}
       {canReopen ? (
         <button
