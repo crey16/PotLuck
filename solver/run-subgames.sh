@@ -48,11 +48,48 @@
 # current list does not ask for is refused, not resumed. A stratified run
 # gets a fresh out-root; the legacy batch resumes only with its own list
 # passed explicitly.
+#
+# DONE MEANS VALID, NOT PRESENT. root-ev writes its .ev.json directly, so a
+# kill mid-write used to leave a truncated file that the skip check below
+# counted as complete forever. Two defences: each solve writes into a hidden
+# scratch dir beside its final path and is renamed into place only after the
+# solver exits 0 AND the file validates; and the skip check validates an
+# existing file (parses as JSON, carries this flop and this subgame's pot and
+# stack, two players) instead of trusting its existence. A file that fails is
+# moved aside as <flop>.ev.json.corrupt-<timestamp> and re-solved. The rename
+# is within one directory, so it is atomic, and nothing but a complete,
+# validated file ever matches the *.ev.json glob that completion is counted by.
+#
+# ROOT_EV overrides the solver binary (a stub, for testing this script without
+# an 11 GB solve). Default is the release build, as it always was.
 set -e
 cd "$(dirname "$0")"
 SUBGAMES="${1:-subgames}"
 OUTROOT="${2:-ev-all}"
 FLOPS="${3:-flops.txt}"
+ROOT_EV="${ROOT_EV:-./target/release/root-ev}"
+
+# valid_ev <file> <flop> <cfg> — exit 0 iff <file> is a complete root-ev
+# output for this flop and this subgame. python3 is what publish.sh already
+# relies on for JSON.
+valid_ev() {
+  [[ -s "$1" ]] || return 1
+  python3 -c '
+import json, sys
+path, flop, cfg = sys.argv[1:4]
+try:
+    with open(path) as f:
+        d = json.load(f)
+    with open(cfg) as f:
+        c = json.load(f)
+    ok = (d.get("flop") == flop and d.get("pot") == c["pot"]
+          and d.get("stack") == c["stack"]
+          and isinstance(d.get("players"), list) and len(d["players"]) == 2)
+except Exception:
+    ok = False
+sys.exit(0 if ok else 1)
+' "$1" "$2" "$3"
+}
 
 cargo build --release 2>/dev/null
 mkdir -p "$OUTROOT"
@@ -77,8 +114,14 @@ for cfg in "$SUBGAMES"/*.json; do
   echo "=== [$n/$total] $spot === $(date -u +%FT%TZ)"
   while read -r flop; do
     [[ -z "$flop" ]] && continue
-    if [[ -f "$OUTROOT/$spot/$flop.ev.json" ]]; then
-      continue
+    final="$OUTROOT/$spot/$flop.ev.json"
+    if [[ -e "$final" ]]; then
+      if valid_ev "$final" "$flop" "$cfg"; then
+        continue
+      fi
+      aside="$final.corrupt-$(date -u +%Y%m%dT%H%M%SZ)"
+      mv "$final" "$aside"
+      echo "[$spot/$flop] existing output failed validation (truncated or wrong board) — moved to $aside, re-solving"
     fi
     # The solver's status is checked DIRECTLY rather than through a pipe. It
     # used to be `root-ev ... | grep -v "^iteration"`, and without pipefail the
@@ -87,12 +130,26 @@ for cfg in "$SUBGAMES"/*.json; do
     # batch after that flop. Over a multi-day run that is a silent truncation,
     # and it is indistinguishable from a batch that has not started — this is
     # the exact bug already fixed in run-ev.sh.
-    if ! ./target/release/root-ev "$flop" "$OUTROOT/$spot" "$cfg" \
-        > "$OUTROOT/$spot/$flop.run.log" 2>&1; then
-      status=$?
-      echo "[$spot/$flop] SOLVER FAILED (exit $status) — see $OUTROOT/$spot/$flop.run.log"
-      exit "$status"
+    #
+    # The status is captured with `|| rc=$?`, not `if ! ...; then status=$?`:
+    # `status` is read-only in zsh (the script died on the assignment before
+    # it could report), and inside `if ! cmd` $? is the NEGATED status, 0.
+    partial="$OUTROOT/$spot/.partial-$flop"
+    rm -rf "$partial"
+    rc=0
+    "$ROOT_EV" "$flop" "$partial" "$cfg" \
+        > "$OUTROOT/$spot/$flop.run.log" 2>&1 || rc=$?
+    if (( rc != 0 )); then
+      rm -rf "$partial"
+      echo "[$spot/$flop] SOLVER FAILED (exit $rc) — see $OUTROOT/$spot/$flop.run.log"
+      exit "$rc"
     fi
+    if ! valid_ev "$partial/$flop.ev.json" "$flop" "$cfg"; then
+      echo "[$spot/$flop] SOLVER FAILED (exit 0 but output missing or invalid; left in $partial) — see $OUTROOT/$spot/$flop.run.log"
+      exit 1
+    fi
+    mv "$partial/$flop.ev.json" "$final"
+    rmdir "$partial" 2>/dev/null || true
     grep -v "^iteration" "$OUTROOT/$spot/$flop.run.log" || true
   done < "$FLOPS"
   echo "=== [$n/$total] $spot complete === $(date -u +%FT%TZ)"
