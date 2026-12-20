@@ -1,12 +1,21 @@
-import test from "node:test";
+import test, { type TestContext } from "node:test";
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 
 import { composition, flopsAbsentFromSet, stability, trueStratumWeights } from "./accuracy";
 import { buildSet, stratumOfFlop } from "./flops/build";
 import { EQUAL_WEIGHTS, loadEvTable, loadFlopWeights } from "./preflop/evtable";
 
 const equalWeights = (n: number) => Array.from({ length: n }, () => 1);
+
+// solver/ev/ is git-ignored, so the solved EVs exist only where they were
+// computed. Tests that read them skip on a clean checkout.
+function skipWithoutEv(t: TestContext, ...dirs: string[]): boolean {
+  const missing = dirs.filter((dir) => !existsSync(dir));
+  if (missing.length === 0) return false;
+  t.skip(`${missing.join(", ")} absent (solver/ev is git-ignored)`);
+  return true;
+}
 
 test("the composition gate FAILS on the legacy 25-flop set", () => {
   // The state of the world this whole programme exists to fix. The hand-picked
@@ -86,7 +95,8 @@ test("equal weights over the stratified list do NOT reproduce its composition", 
   assert.deepEqual(report.missing, [], "every stratum is present; the failure is weighting alone");
 });
 
-test("stability reports iterations 3 to 4 as converged", () => {
+test("stability reports iterations 3 to 4 as converged", (t) => {
+  if (skipWithoutEv(t, "solver/ev/iter3", "solver/ev/iter4")) return;
   // The measurement that inverted the plan: the EVs had been stable for two
   // iterations while the roadmap called for two more.
   const previous = loadEvTable("solver/ev/iter3", EQUAL_WEIGHTS);
@@ -99,7 +109,8 @@ test("stability reports iterations 3 to 4 as converged", () => {
   assert.ok(report.maxDelta < 0.4, `max delta ${report.maxDelta}bb`);
 });
 
-test("stability against itself is exactly zero", () => {
+test("stability against itself is exactly zero", (t) => {
+  if (skipWithoutEv(t, "solver/ev/iter4")) return;
   const table = loadEvTable("solver/ev/iter4", EQUAL_WEIGHTS);
   const report = stability(table, table);
   assert.equal(report.medianDelta, 0);
@@ -137,7 +148,8 @@ test("a cross-set --against comparison is detected before any EVs load", () => {
   assert.deepEqual(flopsAbsentFromSet(legacy, EQUAL_WEIGHTS), []);
 });
 
-test("a solved flop absent from the set is refused, not silently dropped", () => {
+test("a solved flop absent from the set is refused, not silently dropped", (t) => {
+  if (skipWithoutEv(t, "solver/ev/iter4")) return;
   // Both failure modes are silent corruption: dropping the flop shrinks the
   // sample without saying so, and defaulting it to weight 1 makes one board
   // count several hundred times what it should.
