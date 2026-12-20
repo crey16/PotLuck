@@ -1,0 +1,32 @@
+# Cloud cluster. Choice of provider is open — DESIGN.md §8.
+#
+#   kubectl kustomize deploy/k8s/overlays/cloud
+#
+# Images must be IMMUTABLE references: a version tag or, better, a digest.
+# Never `latest` — a rollout must be reproducible and a rollback must mean
+# something.
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+
+resources:
+  - ../../base
+
+images:
+  # TODO(human): registry (ghcr.io / Artifact Registry / ECR / DOCR) and an immutable tag or digest per release.
+  - name: potluck-web
+    newName: registry.example.invalid/REPLACE-ME/potluck-web
+    newTag: REPLACE-ME
+  - name: potluck-api
+    newName: registry.example.invalid/REPLACE-ME/potluck-api
+    newTag: REPLACE-ME
+
+configMapGenerator:
+  - name: potluck-public
+    behavior: merge
+    literals:
+      # TODO(human): the cloud URL and the (non-free-tier, non-prod-for-load) Supabase project the images were built for.
+      - NEXT_PUBLIC_SITE_URL=https://REPLACE-ME.example
+
+# TODO(human): patches for the Ingress — ingressClassName, host, tls, controller annotations.
+# TODO(human): secrets — ExternalSecret / SealedSecret / out-of-band Secret (DESIGN.md §4).
+# TODO(human): PodDisruptionBudgets once minReplicas ≥ 2 (REVIEW_HINTS.md).

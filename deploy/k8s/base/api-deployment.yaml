@@ -1,0 +1,82 @@
+# FastAPI under uvicorn (docker/api.Dockerfile, PR #27). One uvicorn worker
+# per pod: scale with replicas, not --workers, so the HPA and the connection
+# budget (DESIGN.md §5) both count the same thing.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: api
+  labels:
+    app.kubernetes.io/name: api
+    app.kubernetes.io/component: backend
+spec:
+  # TODO(human): replicas — omit once the HPA owns this Deployment.
+  revisionHistoryLimit: 5
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: api
+  strategy:
+    type: RollingUpdate
+    # TODO(human): rollingUpdate maxSurge/maxUnavailable — surge pods also hold pooler connections (DESIGN.md §5).
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: api
+        app.kubernetes.io/component: backend
+      # TODO(human): prometheus.io/* annotations or a ServiceMonitor once #10 ships /api/metrics.
+    spec:
+      automountServiceAccountToken: false
+      # TODO(human): terminationGracePeriodSeconds — uvicorn drains in-flight requests on SIGTERM; give it longer than the slowest route.
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 10001   # `app` user created in api.Dockerfile
+        runAsGroup: 10001
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: api
+          image: potluck-api   # rewritten by each overlay's `images:`
+          ports:
+            - name: http
+              containerPort: 8000
+          envFrom:
+            - configMapRef:
+                name: potluck-public
+          # TODO(human): DATABASE_URL (pooler, port 6543) from a Secret created OUT of git — see DESIGN.md §4.
+          #   Shape only, do not uncomment with a real value in this file:
+          #   env:
+          #     - name: DATABASE_URL
+          #       valueFrom:
+          #         secretKeyRef: { name: REPLACE-ME, key: DATABASE_URL }
+          #
+          # Probes hit /api/health WITHOUT ?db=1 — process liveness only.
+          # A DB check here would turn one Supabase blip into every pod
+          # restarting at once. See DESIGN.md §7.
+          readinessProbe:
+            httpGet:
+              path: /api/health
+              port: http
+            # TODO(human): periodSeconds / failureThreshold.
+          livenessProbe:
+            httpGet:
+              path: /api/health
+              port: http
+            # TODO(human): periodSeconds / failureThreshold — looser than readiness.
+          startupProbe:
+            httpGet:
+              path: /api/health
+              port: http
+            # TODO(human): failureThreshold × periodSeconds ≥ worst observed boot (solve pack load + imports).
+          # TODO(human): resources.requests (cpu, memory) — required for any CPU-based HPA.
+          # TODO(human): resources.limits — memory at least; measure RSS after the solve pack is loaded.
+          # TODO(human): lifecycle.preStop sleep — see REVIEW_HINTS.md.
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true   # matches compose.yaml `read_only: true`
+            capabilities:
+              drop: ["ALL"]
+          volumeMounts:
+            - name: tmp
+              mountPath: /tmp
+      volumes:
+        - name: tmp   # compose.yaml mounts a tmpfs here; same contract
+          emptyDir: {}

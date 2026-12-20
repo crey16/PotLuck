@@ -1,0 +1,41 @@
+# HorizontalPodAutoscalers — SHAPE ONLY. The autoscaling policy is
+# human-written (issue #7). As shipped these are inert: minReplicas ==
+# maxReplicas == 1, so nothing scales until the TODOs are filled in.
+#
+# `maxReplicas` is required by the schema, which is the only reason a number
+# appears here at all. Do NOT read 1 as a recommendation.
+#
+# Note: autoscaling/v2 with no `metrics` defaults to 80% average CPU — which
+# is meaningless without resources.requests on the target. Write `metrics`
+# explicitly.
+apiVersion: autoscaling/v2
+kind: HorizontalPodAutoscaler
+metadata:
+  name: api
+  labels:
+    app.kubernetes.io/name: api
+spec:
+  scaleTargetRef:
+    apiVersion: apps/v1
+    kind: Deployment
+    name: api
+  minReplicas: 1   # TODO(human): floor — ≥2 if you want a rolling restart or node drain to stay up.
+  maxReplicas: 1   # TODO(human): ceiling — bounded by the Supabase pooler budget, DESIGN.md §5. Placeholder.
+  # TODO(human): metrics — CPU utilisation vs. request rate / p95 via a metrics adapter (DESIGN.md §6).
+  # TODO(human): behavior.scaleUp / scaleDown — stabilisation windows so a load test does not flap.
+---
+apiVersion: autoscaling/v2
+kind: HorizontalPodAutoscaler
+metadata:
+  name: web
+  labels:
+    app.kubernetes.io/name: web
+spec:
+  scaleTargetRef:
+    apiVersion: apps/v1
+    kind: Deployment
+    name: web
+  minReplicas: 1   # TODO(human): floor.
+  maxReplicas: 1   # TODO(human): ceiling. Placeholder.
+  # TODO(human): metrics — web is SSR + static; decide whether it needs its own signal or just a fixed pair.
+  # TODO(human): behavior.

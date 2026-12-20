@@ -1,0 +1,73 @@
+# Next.js standalone server (docker/web.Dockerfile, PR #27).
+#
+# The image bakes NEXT_PUBLIC_* and API_ORIGIN at BUILD time. API_ORIGIN
+# defaults to http://api:8000, which resolves to the `api` Service in this
+# namespace — but with the recommended Ingress routing (DESIGN.md §3) browser
+# /api traffic never reaches this pod, so that rewrite is a fallback only.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: web
+  labels:
+    app.kubernetes.io/name: web
+    app.kubernetes.io/component: frontend
+spec:
+  # TODO(human): replicas — omit once the HPA owns this Deployment, or it fights the HPA on every apply.
+  revisionHistoryLimit: 5
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: web
+  strategy:
+    type: RollingUpdate
+    # TODO(human): rollingUpdate maxSurge/maxUnavailable — see DESIGN.md §9.
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: web
+        app.kubernetes.io/component: frontend
+    spec:
+      automountServiceAccountToken: false
+      # TODO(human): terminationGracePeriodSeconds — must exceed the preStop sleep plus the longest request.
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 1000   # the base image's `node` user
+        runAsGroup: 1000
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: web
+          image: potluck-web   # rewritten by each overlay's `images:`
+          ports:
+            - name: http
+              containerPort: 3000
+          envFrom:
+            - configMapRef:
+                name: potluck-public
+          # TODO(human): SUPABASE_SERVICE_ROLE_KEY (optional, server-only content cache) from a Secret — see DESIGN.md §4. Never a build arg.
+          # /offline is a static, public page (lib/supabase/authRules.ts),
+          # so it answers without a session and without touching Supabase.
+          # `/` would 307 to /login, which probes treat as success but
+          # proves less.
+          readinessProbe:
+            httpGet:
+              path: /offline
+              port: http
+            # TODO(human): periodSeconds / failureThreshold.
+          livenessProbe:
+            httpGet:
+              path: /offline
+              port: http
+            # TODO(human): periodSeconds / failureThreshold — looser than readiness.
+          startupProbe:
+            httpGet:
+              path: /offline
+              port: http
+            # TODO(human): failureThreshold × periodSeconds ≥ worst observed boot time.
+          # TODO(human): resources.requests (cpu, memory) — the HPA computes utilisation against these; without them it does nothing.
+          # TODO(human): resources.limits — memory limit at least; think hard before a CPU limit (throttling).
+          # TODO(human): lifecycle.preStop sleep so the endpoint is removed before SIGTERM — see REVIEW_HINTS.md.
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop: ["ALL"]
+            # TODO(human): readOnlyRootFilesystem: true needs an emptyDir at /app/.next/cache (Next writes its ISR/image cache there).

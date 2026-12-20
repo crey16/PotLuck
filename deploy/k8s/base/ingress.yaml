@@ -1,0 +1,36 @@
+# One host, two backends. /api goes STRAIGHT to the api Service rather than
+# through Next's rewrite: one proxy hop instead of two, and the API's own
+# status codes (e.g. 503 from /api/health?db=1) reach the client instead of
+# Next's proxy timing out first and returning 500 (found in PR #27).
+# See DESIGN.md §3.
+#
+# pathType Prefix matches whole path segments: /api and /api/... go to api,
+# /apiary would go to web.
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: potluck
+  labels:
+    app.kubernetes.io/name: potluck
+  # TODO(human): controller-specific annotations (backend/read timeout > the API's 30s pool timeout, body size, TLS redirect).
+spec:
+  # TODO(human): ingressClassName — depends on the controller you install (DESIGN.md §3; note ingress-nginx is retired).
+  # TODO(human): tls — hosts + secretName (cert-manager or the cloud's managed certificate).
+  rules:
+    # TODO(human): host — e.g. the cloud URL; omitted here, so this rule matches any host.
+    - http:
+        paths:
+          - path: /api
+            pathType: Prefix
+            backend:
+              service:
+                name: api
+                port:
+                  name: http
+          - path: /
+            pathType: Prefix
+            backend:
+              service:
+                name: web
+                port:
+                  name: http

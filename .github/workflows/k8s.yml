@@ -1,0 +1,87 @@
+# Render every kustomize overlay and validate the output against the
+# Kubernetes OpenAPI schemas. Issue #7.
+#
+# Strict mode rejects unknown fields (a typo'd `readinesProbe` is an error,
+# not a silently ignored key). There are no CRDs in deploy/k8s today, so
+# missing schemas are NOT ignored; if one is added (ExternalSecret,
+# ServiceMonitor, SealedSecret...), pass its schema via -schema-location
+# rather than turning on -ignore-missing-schemas globally.
+name: k8s manifests
+
+on:
+  pull_request:
+    paths:
+      - "deploy/k8s/**"
+      - ".github/workflows/k8s.yml"
+  push:
+    branches: [main]
+    paths:
+      - "deploy/k8s/**"
+      - ".github/workflows/k8s.yml"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: k8s-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  KUBECTL_VERSION: v1.34.1
+  KUBECONFORM_VERSION: v0.8.0
+  # sha256 of kubeconform-linux-amd64.tar.gz for KUBECONFORM_VERSION, from
+  # the release's CHECKSUMS file. Update both together.
+  KUBECONFORM_SHA256: 9bc2bffbf71f261128533edaf912153948b7ff238f9a531ae6d34466ec287883
+  # Schema version to validate against. TODO(human): match the cluster's minor version once chosen.
+  K8S_SCHEMA_VERSION: 1.33.0
+
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        overlay: [local, cloud]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - uses: azure/setup-kubectl@v4
+        with:
+          version: ${{ env.KUBECTL_VERSION }}
+
+      - name: Install kubeconform
+        run: |
+          set -euo pipefail
+          curl -fsSL -o kubeconform.tar.gz \
+            "https://github.com/yannh/kubeconform/releases/download/${KUBECONFORM_VERSION}/kubeconform-linux-amd64.tar.gz"
+          echo "${KUBECONFORM_SHA256}  kubeconform.tar.gz" | sha256sum --check --strict
+          tar -xzf kubeconform.tar.gz kubeconform
+          sudo install -m 0755 kubeconform /usr/local/bin/kubeconform
+          kubeconform -v
+
+      - name: Render overlay
+        run: |
+          set -euo pipefail
+          mkdir -p rendered
+          kubectl kustomize "deploy/k8s/overlays/${{ matrix.overlay }}" > "rendered/${{ matrix.overlay }}.yaml"
+          echo "Rendered $(grep -c '^kind:' "rendered/${{ matrix.overlay }}.yaml") resources"
+
+      - name: Validate with kubeconform
+        run: |
+          kubeconform -strict -summary -output pretty \
+            -kubernetes-version "${K8S_SCHEMA_VERSION}" \
+            "rendered/${{ matrix.overlay }}.yaml"
+
+      - name: Refuse mutable image tags
+        # `latest` (or no tag at all) makes a rollout irreproducible and a
+        # rollback meaningless. The REPLACE-ME placeholders pass this check
+        # on purpose: they fail loudly at pull time instead.
+        run: |
+          set -euo pipefail
+          if grep -En '^\s*image:\s*[^:@]+(:latest)?\s*$' "rendered/${{ matrix.overlay }}.yaml"; then
+            echo "::error::image without an explicit, non-latest tag or digest"
+            exit 1
+          fi

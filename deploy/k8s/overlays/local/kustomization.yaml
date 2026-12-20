@@ -1,0 +1,39 @@
+# Local cluster (kind / minikube / Docker Desktop) against images built by
+# `docker compose --env-file .env.local build` (PR #27), which tags them
+# potluck-web:local and potluck-api:local.
+#
+#   kubectl kustomize deploy/k8s/overlays/local
+#
+# kind does not see the host's Docker images: `kind load docker-image
+# potluck-web:local potluck-api:local` first. With a `:local` tag the default
+# imagePullPolicy is IfNotPresent, so nothing tries to pull from a registry.
+#
+# NEVER point this at the production Supabase project for load tests (#21).
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+
+resources:
+  - ../../base
+
+images:
+  - name: potluck-web
+    newName: potluck-web
+    newTag: local
+  - name: potluck-api
+    newName: potluck-api
+    newTag: local
+
+configMapGenerator:
+  - name: potluck-public
+    behavior: merge
+    literals:
+      # TODO(human): a NON-production Supabase project; must match the web image's build args.
+      - NEXT_PUBLIC_SITE_URL=http://localhost:8080
+      - PERF_LOG=1
+
+# TODO(human): secrets — create out of band, e.g.
+#   kubectl -n potluck create secret generic <name> --from-env-file=<file outside git>
+# and reference it from api-deployment.yaml. Never a secretGenerator with literals here.
+
+# TODO(human): local ingress controller choice, or skip Ingress and `kubectl port-forward svc/web 8080:3000`
+#   (then /api goes through the web image's rewrite to http://api:8000 — the double-proxy path).
