@@ -1,0 +1,17 @@
+# Grafana dashboard provisioning (issue #20): load every JSON under the
+# mounted dashboards directory into a "PotLuck" folder. Edits made in the UI
+# are not saved back (allowUiUpdates: false) — change the JSON in the repo.
+apiVersion: 1
+
+providers:
+  - name: potluck
+    folder: PotLuck
+    type: file
+    disableDeletion: true
+    allowUiUpdates: false
+    updateIntervalSeconds: 60
+    options:
+      # compose.yaml mounts ../grafana/dashboards here; in the cluster a
+      # ConfigMap built from the same directory is mounted at this path.
+      path: /var/lib/grafana/dashboards/potluck
+      foldersFromFilesStructure: false

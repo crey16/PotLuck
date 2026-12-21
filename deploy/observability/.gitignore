@@ -1,0 +1,3 @@
+# The bearer token Prometheus sends to /api/metrics. Never commit it.
+secrets/*
+!secrets/.gitkeep

@@ -1,0 +1,92 @@
+# promtool unit tests for rules.yml:
+#   promtool test rules prometheus/rules.test.yml   (see README.md)
+#
+# Pins the two properties that are easy to break: Prometheus' own scrapes of
+# /api/metrics never count toward throughput, latency or the error ratio, and
+# the alerts fire on the thresholds the comments in rules.yml claim.
+rule_files:
+  - rules.yml
+
+evaluation_interval: 15s
+# rate() extrapolation leaves ~1e-15 of float noise (9.999999999999998 for 10).
+fuzzy_compare: true
+
+tests:
+  # 9 rps of 2xx + 1 rps of 5xx on real routes, plus a flood of /api/metrics
+  # 2xx that would dilute the ratio to ~0.6% if it were counted.
+  - interval: 15s
+    input_series:
+      - series: 'potluck_http_requests_total{method="GET",route="/api/health",status_class="2xx"}'
+        values: '0+135x80'
+      - series: 'potluck_http_requests_total{method="POST",route="/api/play/decisions",status_class="5xx"}'
+        values: '0+15x80'
+      - series: 'potluck_http_requests_total{method="GET",route="/api/metrics",status_class="2xx"}'
+        values: '0+2250x80'
+    promql_expr_test:
+      - expr: potluck:http_requests:rate5m
+        eval_time: 10m
+        exp_samples:
+          - labels: 'potluck:http_requests:rate5m'
+            value: 10
+      - expr: potluck:http_requests_5xx:ratio_5m
+        eval_time: 10m
+        exp_samples:
+          - labels: 'potluck:http_requests_5xx:ratio_5m'
+            value: 0.1
+    alert_rule_test:
+      - alertname: PotLuckApiHigh5xxRate
+        eval_time: 4m      # condition true, but not yet for 5m
+        exp_alerts: []
+      - alertname: PotLuckApiHigh5xxRate
+        eval_time: 12m
+        exp_alerts:
+          - exp_labels:
+              severity: critical
+            exp_annotations:
+              summary: "api 5xx ratio 10% (>5% for 5m)"
+              description: >-
+                Share of non-metrics requests answered 5xx. The "Exceptions by
+                class" panel shows which unhandled exceptions are behind it.
+
+  # Every real request lands in the 1.0–1.5s bucket at 1 rps; /api/metrics
+  # requests are all under 5ms and must not pull the quantile down.
+  - interval: 15s
+    input_series:
+      - series: 'potluck_http_request_duration_seconds_bucket{method="GET",route="/api/play/pack",le="1.0"}'
+        values: '0x80'
+      - series: 'potluck_http_request_duration_seconds_bucket{method="GET",route="/api/play/pack",le="1.5"}'
+        values: '0+15x80'
+      - series: 'potluck_http_request_duration_seconds_bucket{method="GET",route="/api/play/pack",le="+Inf"}'
+        values: '0+15x80'
+      - series: 'potluck_http_requests_total{method="GET",route="/api/play/pack",status_class="2xx"}'
+        values: '0+15x80'
+      - series: 'potluck_http_request_duration_seconds_bucket{method="GET",route="/api/metrics",le="0.005"}'
+        values: '0+1500x80'
+      - series: 'potluck_http_request_duration_seconds_bucket{method="GET",route="/api/metrics",le="1.0"}'
+        values: '0+1500x80'
+      - series: 'potluck_http_request_duration_seconds_bucket{method="GET",route="/api/metrics",le="1.5"}'
+        values: '0+1500x80'
+      - series: 'potluck_http_request_duration_seconds_bucket{method="GET",route="/api/metrics",le="+Inf"}'
+        values: '0+1500x80'
+    promql_expr_test:
+      # Linear interpolation inside (1.0, 1.5]: 1.0 + 0.5 × 0.95 = 1.475.
+      - expr: potluck:http_request_duration_seconds:p95_5m
+        eval_time: 10m
+        exp_samples:
+          - labels: 'potluck:http_request_duration_seconds:p95_5m'
+            value: 1.475
+    alert_rule_test:
+      - alertname: PotLuckApiHighP95Latency
+        eval_time: 9m      # p95 > 1s but not yet for 10m (first evaluable ~15s in)
+        exp_alerts: []
+      - alertname: PotLuckApiHighP95Latency
+        eval_time: 15m
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+            exp_annotations:
+              summary: "api p95 latency 1.475s (>1s for 10m)"
+              description: >-
+                Whole-tier p95 over 5m. Check the "Top slow routes" table first; a
+                rise on every route at once usually means the DB pool, which more
+                pods make worse (DESIGN.md §5).

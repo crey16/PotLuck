@@ -1,0 +1,21 @@
+# Grafana datasource provisioning (issue #20). The fixed uid is what
+# grafana/dashboards/potluck-api.json points at, so the dashboard never
+# depends on a datasource someone clicked together.
+apiVersion: 1
+
+datasources:
+  - name: Prometheus
+    uid: potluck-prometheus
+    type: prometheus
+    access: proxy
+    # compose.yaml: the `prometheus` service. In the cluster this becomes the
+    # in-cluster Prometheus Service, e.g. http://prometheus.monitoring.svc:9090
+    # — PLACEHOLDER(#7): set when the monitoring stack is chosen (DESIGN.md §11).
+    url: http://prometheus:9090
+    isDefault: true
+    editable: false
+    jsonData:
+      # Matches scrape_interval in prometheus*.yml, so $__rate_interval and
+      # Grafana's min step stay at or above 4× the scrape interval.
+      timeInterval: 15s
+      httpMethod: POST
