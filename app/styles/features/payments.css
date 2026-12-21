@@ -1,1 +1,47 @@
-/* payment links (#11) — reserved partial; imported from app/globals.css by #2. */
+/* payment links (#11) — tap-to-pay rows and the handle editor, rendered
+   inside SettlementList's .blueprint panel (no panel of their own: the
+   parent already is one). Rows match SettlementList's divider rhythm. */
+
+.pay-links { display: grid; gap: var(--space-2); }
+
+.pay-row {
+  display: flex; flex-wrap: wrap; align-items: center;
+  justify-content: space-between; gap: var(--space-2);
+  padding: var(--space-2) 0;
+  border-bottom: 1px solid var(--color-divider);
+}
+.pay-row-mine {
+  border-left: 2px solid var(--color-accent);
+  padding-left: var(--space-3);
+}
+.pay-row-who { min-width: 0; overflow-wrap: anywhere; }
+.pay-row-amount { font-variant-numeric: tabular-nums; font-weight: 600; }
+.pay-row-buttons { display: flex; flex-wrap: wrap; gap: var(--space-2); }
+.pay-btn { padding: 6px 12px; font-size: 13px; }
+
+.pay-note { margin: 0; font-size: 13px; }
+.pay-error { margin: 0; color: var(--crit); font-size: 13px; }
+
+.pay-editor summary {
+  cursor: pointer; font-size: 14px; color: var(--color-accent-700);
+  padding: var(--space-2) 0;
+}
+.pay-editor-body { display: grid; gap: var(--space-3); padding-top: var(--space-2); }
+.pay-field { display: grid; gap: 4px; }
+.pay-field-name { font-size: 13px; }
+.pay-field-input { display: flex; align-items: center; gap: var(--space-2); }
+.pay-field-input .input { flex: 1; min-width: 0; }
+.pay-field-sigil { font-family: var(--font-mono); color: var(--ink-dim); font-size: 13px; }
+.pay-field-rule { font-size: 12px; color: var(--crit); }
+.pay-editor-actions {
+  display: flex; justify-content: flex-end; align-items: center; gap: var(--space-3);
+}
+
+/* Phones: full-width rows, 44px tap targets (the M8.9 audit rule). */
+@media (hover: none) and (pointer: coarse) {
+  .pay-btn, .pay-editor summary, .pay-editor-actions .btn { min-height: 44px; }
+}
+@media (max-width: 480px) {
+  .pay-row-buttons { width: 100%; }
+  .pay-btn { flex: 1 1 0; }
+}
