@@ -1,0 +1,8 @@
+{
+  "spot": "bench-3bp",
+  "note": "FIXED benchmark input for issue #4. Do not edit: the committed baseline in benches/baseline/ was produced from exactly this file. Geometry is the real l2-sb-bb-p150-s925 subgame (pot 15bb, stack 92.5bb); ranges are narrowed so a converged solve takes ~10s at 12 threads instead of minutes.",
+  "oop": "77+,A9s+,KTs+,QTs+,JTs,T9s,98s,AJo+,KQo",
+  "ip": "55+,A7s+,K9s+,Q9s+,J9s+,T9s,98s,87s,ATo+,KJo+,QJo",
+  "pot": 150,
+  "stack": 925
+}
