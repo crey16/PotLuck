@@ -8,8 +8,9 @@
 // through the main entry log's Void.
 //
 // The panel loads its own narrow reads (lib/games/queries/selfentry.ts)
-// because SessionShell passes only ids. It refetches when the tab regains
-// focus, so a row the host entered for this player shows up on return.
+// because SessionShell passes only ids. It refetches whenever SessionShell's
+// `version` changes (after any write that reloads the session, including a
+// host's entry for this player) and when the tab regains focus.
 
 import { useEffect, useState } from "react";
 import { loadSupabaseClient } from "@/lib/supabase/lazyClient";
@@ -29,6 +30,8 @@ import {
 export type SelfEntryProps = {
   groupId: string;
   sessionId: string;
+  /** Changes after every SessionShell reload; a change refetches the panel. */
+  version?: number;
   /** Called after a write so the session reloads from the source of truth. */
   onChanged: () => Promise<void>;
 };
@@ -37,7 +40,7 @@ function errorMessage(e: unknown): string {
   return e instanceof GamesApiError ? e.message : "Something went wrong.";
 }
 
-export function SelfEntry({ groupId, sessionId, onChanged }: SelfEntryProps) {
+export function SelfEntry({ groupId, sessionId, version, onChanged }: SelfEntryProps) {
   const [uid, setUid] = useState<string | null>(null);
   const [ctx, setCtx] = useState<SelfEntryContext | null>(null);
   const [amount, setAmount] = useState("");
@@ -76,7 +79,7 @@ export function SelfEntry({ groupId, sessionId, onChanged }: SelfEntryProps) {
     document.addEventListener("visibilitychange", onVisible);
     return () => document.removeEventListener("visibilitychange", onVisible);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [groupId, sessionId]);
+  }, [groupId, sessionId, version]);
 
   const view = selfEntryView(uid, ctx);
   if (!view.visible || !ctx) return null;

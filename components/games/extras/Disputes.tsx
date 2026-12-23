@@ -52,6 +52,8 @@ import type {
 export type DisputesProps = {
   groupId: string;
   sessionId: string;
+  /** Changes after every SessionShell reload; a change refetches the panel. */
+  version?: number;
   /** Called after a write so the session reloads from the source of truth. */
   onChanged: () => Promise<void>;
 };
@@ -84,7 +86,7 @@ type Loaded = {
   disputes: DisputeView[];
 };
 
-export function Disputes({ groupId, sessionId, onChanged }: DisputesProps) {
+export function Disputes({ groupId, sessionId, version, onChanged }: DisputesProps) {
   const [data, setData] = useState<Loaded | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -132,7 +134,7 @@ export function Disputes({ groupId, sessionId, onChanged }: DisputesProps) {
     if (!configured) return;
     void reload();
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [configured, groupId, sessionId]);
+  }, [configured, groupId, sessionId, version]);
 
   async function write(action: () => Promise<unknown>): Promise<boolean> {
     if (busy) return false;

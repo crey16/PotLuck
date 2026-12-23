@@ -239,51 +239,14 @@ export async function setPaymentHandles(
   // keep the SDK off the first-paint path (lib/supabase/lazyClient.ts).
   // ./api is a "use client" module: a static value import from here would
   // trip the server/client boundary guard (components/drill/clientBoundary).
-  const [
-    { supabaseConfigured },
-    { loadSupabaseClient },
-    { traceHeaders },
-    { GamesApiError },
-  ] = await Promise.all([
-    import("../supabase/env"),
-    import("../supabase/lazyClient"),
-    import("../observability/clientTrace"),
-    import("./api"),
-  ]);
-  if (!supabaseConfigured()) throw new GamesApiError("Supabase is not configured.");
-  const supabase = await loadSupabaseClient();
-  const {
-    data: { session },
-  } = await supabase.auth.getSession();
-  if (!session) throw new GamesApiError("Your session expired. Sign in again.", 401);
+  const { authRequest } = await import("./api");
   const body: Record<PaymentProvider, string | null> = {
     venmo: handles.venmo ?? null,
     cashapp: handles.cashapp ?? null,
     paypal: handles.paypal ?? null,
   };
-  const response = await fetch(
+  return authRequest(
     `/api/games/players/${encodeURIComponent(playerId)}/payment-handles`,
-    {
-      method: "PUT",
-      headers: {
-        Authorization: `Bearer ${session.access_token}`,
-        "Content-Type": "application/json",
-        ...traceHeaders(),
-      },
-      body: JSON.stringify(body),
-    }
+    { method: "PUT", body: JSON.stringify(body) }
   );
-  if (!response.ok) {
-    let message = `Request failed (${response.status}).`;
-    let detail: unknown;
-    try {
-      const parsed = (await response.json()) as { detail?: unknown };
-      detail = parsed.detail;
-      if (typeof parsed.detail === "string") message = parsed.detail;
-    } catch {
-      // The status is still useful when the response is not JSON.
-    }
-    throw new GamesApiError(message, response.status, detail);
-  }
-  return (await response.json()) as { player_id: string; handles: HandleSet };
 }

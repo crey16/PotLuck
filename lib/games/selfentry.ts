@@ -134,55 +134,15 @@ export interface SelfEntryResult {
 /**
  * Record the caller's own buy-in or cash-out. A buy-in after live money in
  * is stored as a rebuy by the server.
- *
- * The bearer-token request below duplicates lib/games/api.ts's private
- * authRequest (~25 lines), as #11 did: that helper is not exported and
- * api.ts is not this issue's file. Exporting it is a follow-up.
  */
 export async function addSelfEntry(
   sessionId: string,
   input: { kind: "buyin" | "cashout"; amount_cents: number }
 ): Promise<SelfEntryResult> {
-  const [
-    { supabaseConfigured },
-    { loadSupabaseClient },
-    { traceHeaders },
-    { GamesApiError },
-  ] = await Promise.all([
-    import("../supabase/env"),
-    import("../supabase/lazyClient"),
-    import("../observability/clientTrace"),
-    import("./api"),
-  ]);
-  if (!supabaseConfigured()) throw new GamesApiError("Supabase is not configured.");
-  const supabase = await loadSupabaseClient();
-  const {
-    data: { session },
-  } = await supabase.auth.getSession();
-  if (!session) throw new GamesApiError("Your session expired. Sign in again.", 401);
-  const response = await fetch(
+  // ./api is a client module; load it lazily (see the header note).
+  const { authRequest } = await import("./api");
+  return authRequest(
     `/api/games/sessions/${encodeURIComponent(sessionId)}/self-entries`,
-    {
-      method: "POST",
-      headers: {
-        Authorization: `Bearer ${session.access_token}`,
-        "Content-Type": "application/json",
-        ...traceHeaders(),
-      },
-      body: JSON.stringify(input),
-    }
+    { method: "POST", body: JSON.stringify(input) }
   );
-  if (!response.ok) {
-    let message = `Request failed (${response.status}).`;
-    let detail: unknown;
-    try {
-      const parsed = (await response.json()) as { detail?: unknown };
-      detail = parsed.detail;
-      if (typeof parsed.detail === "string") message = parsed.detail;
-    } catch {
-      // The status is still useful when the response is not JSON.
-    }
-    throw new GamesApiError(message, response.status, detail);
-  }
-  return (await response.json()) as SelfEntryResult;
 }

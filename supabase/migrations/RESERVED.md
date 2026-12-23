@@ -12,7 +12,7 @@ the reserved number and marks the row below as written.
 | 0013 | #13 | Home game tournaments | applied 2026-12-23 |
 | 0014 | #14 | Home game player self-entry | applied 2026-12-23 |
 | 0015 | #15 | Live-session realtime publication | applied 2026-12-23 |
-| 0016 | games-grants | Narrow anon/authenticated grants on the 0010/0011 games tables | written |
+| 0016 | games-grants | Narrow anon/authenticated grants on the 0010/0011 games tables | applied by 2026-12-23 |
 | 0017 | — | spare | unclaimed |
 | 0018 | — | spare | unclaimed |
 | 0019 | — | spare | unclaimed |
@@ -23,8 +23,8 @@ the issue as owner.
 ## Rules
 
 - **Every reserved migration must be independent of the others and
-  applicable in any order.** 0011–0019 may depend on 0001–0008 and 0010
-  (not 0009, see below) and nothing later: none may reference a table, column, function, policy or publication
+  applicable in any order.** 0011–0019 may depend on 0001–0010 and
+  nothing later: none may reference a table, column, function, policy or publication
   that another reserved migration creates. The features merge in whatever
   order they finish, and production gets migrations in that order, not in
   number order.
@@ -33,12 +33,24 @@ the issue as owner.
   partial apply is safe.
 - **Expand first, constrain after.** A `NOT NULL` or `CHECK` over a column
   the feature's own code populates must not be applied before that code is
-  deployed — see 0009 below.
+  deployed — see the 0009 history below.
 
-## Not yet applied to production
+## Production state
 
-**`0009_m87c_completion_kind_constraint.sql` is written but NOT applied to
-production.** It must run after the M8.7C code is deployed, and it refuses to
-run while any completed hand is missing its `completion_kind`. 0001–0008 and
-0010–0015 are applied. Do not assume the numbers below 0011 are a contiguous,
-fully-applied prefix.
+**0001–0016 are all applied to production**, so the numbers below 0017 are
+now a contiguous, fully-applied prefix.
+
+The last gap was `0009_m87c_completion_kind_constraint.sql`, applied on
+2026-12-23. It adds "a completed hand must carry a `completion_kind`" and
+refuses to run while any completed hand is missing one, so the 9 legacy
+hands that predated M8.7C were backfilled as `'terminal'` first, then the
+constraint went on.
+
+The lesson it carries is the expand-first/constrain-after rule above: 0009
+was written alongside the M8.7C code that populates the column but could
+not run until that code was deployed, or every hand finished in the gap
+would have been rejected. The hazard is invisible in testing, because the
+tests run the new code. Any future migration that adds a `NOT NULL` or
+`CHECK` over a column its own code fills must ship in two steps the same
+way, and should refuse to run (as 0009 does) while old rows still violate
+it.

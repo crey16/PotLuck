@@ -18,8 +18,11 @@ import {
   fetchGroupMembers,
   fetchGroupPlayers,
   fetchGroupSessions,
+  fetchPaymentHandles,
   fetchSessionEntries,
 } from "@/lib/games/queries";
+import { handlesByPlayer, type HandleSet } from "@/lib/games/payments";
+import { HandleEditor } from "./extras/PaymentLinks";
 import {
   GamesApiError,
   addGuestPlayer,
@@ -65,6 +68,8 @@ export function GroupShell({ groupId }: { groupId: string }) {
   const [players, setPlayers] = useState<GroupPlayerRecord[]>([]);
   const [sessions, setSessions] = useState<GameSessionRecord[]>([]);
   const [entries, setEntries] = useState<SessionEntryRecord[]>([]);
+  // The viewer's own payment handles, for the roster's editor (#11, #42).
+  const [myHandles, setMyHandles] = useState<HandleSet>({});
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
 
@@ -97,11 +102,18 @@ export function GroupShell({ groupId }: { groupId: string }) {
           fetchGroupPlayers(supabase, groupId),
           fetchGroupSessions(supabase, groupId),
         ]);
-        const entryRows = await fetchSessionEntries(
-          supabase,
-          sessionRows.map((s) => s.id)
-        );
-        return { uid, group: g, memberRows, playerRows, sessionRows, entryRows };
+        const myPlayerId = uid
+          ? playerRows.find((p) => p.claimed_by_user_id === uid)?.id ?? null
+          : null;
+        const [entryRows, handleRows] = await Promise.all([
+          fetchSessionEntries(
+            supabase,
+            sessionRows.map((s) => s.id)
+          ),
+          myPlayerId ? fetchPaymentHandles(supabase, [myPlayerId]) : Promise.resolve([]),
+        ]);
+        const handles = myPlayerId ? handlesByPlayer(handleRows).get(myPlayerId) ?? {} : {};
+        return { uid, group: g, memberRows, playerRows, sessionRows, entryRows, handles };
       })
       .then((loaded) => {
         setMyId(loaded.uid);
@@ -114,6 +126,7 @@ export function GroupShell({ groupId }: { groupId: string }) {
         setPlayers(loaded.playerRows);
         setSessions(loaded.sessionRows);
         setEntries(loaded.entryRows);
+        setMyHandles(loaded.handles);
         setState("ready");
       })
       .catch(() => {
@@ -160,7 +173,7 @@ export function GroupShell({ groupId }: { groupId: string }) {
   );
 
   const myPlayer = useMemo(
-    () => players.find((p) => p.claimed_by_user_id === myId) ?? null,
+    () => players.find((p) => myId !== null && p.claimed_by_user_id === myId) ?? null,
     [players, myId]
   );
   const myRole = useMemo(
@@ -220,7 +233,6 @@ export function GroupShell({ groupId }: { groupId: string }) {
         </span>
       </div>
 
-      {/* Foundation slot (#2, filled by #13): hidden until built. */}
       <TournamentsLink groupId={groupId} />
 
       {liveSession ? (
@@ -415,6 +427,22 @@ export function GroupShell({ groupId }: { groupId: string }) {
               </div>
             ))}
           </div>
+
+          {myPlayer ? (
+            // Where the viewer gets paid, editable any time — not only on a
+            // settled night. The same editor SettlementList shows (#11);
+            // the API lets only the claimer set their own handles.
+            <div className="blueprint" style={{ padding: "var(--space-3) var(--space-4)" }}>
+              <HandleEditor
+                // Re-seed the inputs from the server whenever the stored set changes.
+                key={JSON.stringify(myHandles)}
+                playerId={myPlayer.id}
+                initial={myHandles}
+                owedToMe={false}
+                onSaved={() => void reload()}
+              />
+            </div>
+          ) : null}
 
           <div style={{ display: "flex", gap: "var(--space-2)" }}>
             <input
