@@ -533,6 +533,7 @@ export function SessionShell({
           players={seated.map((sp) => sp.player_id)}
           playerNames={playerNames}
           openDisputes={openDisputes}
+          canSettle={canManage}
           onSettled={reload}
         />
       ) : session.status === "settled" ? (
@@ -540,6 +541,8 @@ export function SessionShell({
           settlements={settlements}
           playerNames={playerNames}
           canReopen={canManage}
+          canManage={canManage}
+          myPlayerId={myPlayerId}
           sessionId={sessionId}
           onChanged={reload}
         />
