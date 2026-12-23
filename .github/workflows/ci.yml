@@ -36,31 +36,9 @@ jobs:
 
       - run: npm ci --no-audit --no-fund
 
-      # This is `npm test` with the file list read from package.json, minus the
-      # tests that read git-ignored solver output (solver/ev/, never committed):
-      #   - solver/flops/curve.test.ts loads solver/ev/iter4 at module scope, so
-      #     the whole file crashes on load and has to be excluded as a file.
-      #   - three tests in solver/accuracy.test.ts load solver/ev/iter3|iter4
-      #     without the existsSync guard their siblings use; skipped by name.
-      # Everything else in the script runs. Drop an entry here once the test
-      # skips itself when the data is absent.
-      - name: Unit tests (npm test minus solver/ev-dependent tests)
-        shell: bash
-        run: |
-          set -euo pipefail
-          script=$(node -p 'require("./package.json").scripts.test')
-          case "$script" in
-            "tsx --test "*) ;;
-            *) echo "::error::scripts.test no longer starts with 'tsx --test '; update ci.yml"; exit 1 ;;
-          esac
-          # Unquoted on purpose: the globs expand exactly as npm's shell would.
-          files=$(for f in ${script#tsx --test }; do echo "$f"; done | grep -vxF solver/flops/curve.test.ts)
-          # shellcheck disable=SC2086
-          npx tsx --test \
-            --test-skip-pattern='^stability reports iterations 3 to 4 as converged$' \
-            --test-skip-pattern='^stability against itself is exactly zero$' \
-            --test-skip-pattern='^a solved flop absent from the set is refused, not silently dropped$' \
-            $files
+      # Tests that read the git-ignored solver/ev/ output skip themselves when
+      # it is absent, so the full suite runs here unmodified.
+      - run: npm test
 
       - run: npm run lint
 
@@ -88,18 +66,8 @@ jobs:
       # No database, no secrets: the collected suite needs neither.
       # (api/verify_play_lifecycle.py needs Docker + Postgres and is not
       # collected by pytest — it is a manual release-gate script.)
-      #
-      # Deselected: these three read public/solves/srp-btn-bb/index.json, a
-      # path that no longer exists anywhere — since M8.8C the sync script
-      # publishes to public/solves/srp-btn-bb/<fingerprint>/, and the canonical
-      # pack is solver/pack/srp-btn-bb/. They fail locally too. Remove these
-      # lines once api/test_play.py reads from solver/pack.
       - name: pytest
-        run: >-
-          python -m pytest api -q
-          --deselect api/test_play.py::test_catalog_identity_and_digest_cover_every_grading_input
-          --deselect api/test_play.py::test_pack_digest_detects_a_one_byte_solve_tamper
-          --deselect api/test_play.py::test_pack_digest_detects_a_one_byte_preflop_tamper
+        run: python -m pytest api -q
 
   solver:
     name: solver (cargo test)
