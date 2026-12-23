@@ -1,1 +1,81 @@
-/* tournaments (#13) — reserved partial; imported from app/globals.css by #2. */
+/* tournaments (#13) — the tournament list, night and results pages.
+   Panels are .blueprint (never .card, a playing-card face). Phone-first:
+   every row wraps rather than overflowing at 390px, and money is the one
+   thing set in the mono face. */
+
+.tourn-link {
+  padding: var(--space-3) var(--space-4);
+  display: flex; justify-content: space-between; align-items: center; gap: var(--space-3);
+  text-decoration: none; color: inherit;
+}
+.tourn-link-sub { font-size: 13px; }
+
+.tourn-back { font-size: 13px; text-decoration: none; }
+.tourn-head-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+
+.tourn-panel { padding: var(--space-4); display: grid; gap: var(--space-3); min-width: 0; }
+.tourn-panel-head { display: flex; align-items: baseline; justify-content: space-between; gap: var(--space-3); flex-wrap: wrap; }
+.tourn-panel-head h2 { font-size: 20px; margin: 0; }
+.tourn-note { margin: 0; font-size: 13px; }
+.tourn-error { margin: 0; color: var(--crit); font-size: 14px; }
+.tourn-warn { color: var(--warn); font-size: 13px; font-weight: 600; }
+
+.tourn-list { padding: 0; overflow: hidden; }
+.tourn-row, .tourn-board-row, .tourn-entrant {
+  display: flex; align-items: center; gap: var(--space-3);
+  padding: 12px var(--space-4);
+  border-bottom: 1px solid var(--color-divider);
+  text-decoration: none; color: inherit;
+}
+.tourn-entrant { display: grid; gap: var(--space-2); }
+.tourn-entrant-line { display: flex; align-items: center; gap: var(--space-3); }
+.tourn-row-main { display: grid; gap: 2px; flex: 1; min-width: 0; }
+.tourn-row-title { font-weight: 600; overflow-wrap: anywhere; }
+.tourn-row-meta { font-size: 13px; overflow-wrap: anywhere; }
+.tourn-row-side { flex-shrink: 0; }
+.tourn-row-winner { font-size: 13px; font-weight: 600; }
+.tourn-rank { width: 22px; flex-shrink: 0; }
+.tourn-place {
+  display: inline-block; min-width: 2.6em; margin-right: 6px;
+  font-family: var(--font-mono); font-variant-numeric: tabular-nums; font-size: 13px;
+  color: color-mix(in srgb, var(--color-text) 70%, transparent);
+}
+
+.tourn-money { font-family: var(--font-mono); font-variant-numeric: tabular-nums; font-weight: 600; white-space: nowrap; flex-shrink: 0; }
+.tourn-up { color: var(--good); }
+.tourn-down { color: var(--crit); }
+
+.tourn-actions { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); }
+.tourn-actions .btn { min-height: 40px; padding: 6px 12px; }
+.tourn-remove { color: var(--crit); }
+.tourn-chips { display: flex; flex-wrap: wrap; gap: var(--space-2); }
+.tourn-chips .btn { padding: 8px 14px; }
+
+.tourn-stats { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--space-2); }
+.tourn-stat { padding: var(--space-3); display: grid; gap: 4px; min-width: 0; }
+.tourn-stat-value { font-family: var(--font-mono); font-variant-numeric: tabular-nums; font-size: 20px; font-weight: 600; overflow-wrap: anywhere; }
+
+.tourn-form-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 200px), 1fr)); gap: var(--space-3); }
+.tourn-field { display: grid; gap: 4px; min-width: 0; }
+.tourn-label { display: block; font-size: 12px; color: color-mix(in srgb, var(--color-text) 70%, transparent); }
+.tourn-check { display: flex; align-items: center; gap: 6px; font-size: 14px; min-height: 24px; }
+
+.tourn-seg { display: flex; flex-wrap: wrap; gap: 2px; }
+.tourn-places { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--space-2); }
+.tourn-place-row { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); }
+.tourn-place-player { flex: 1 1 160px; min-width: 0; }
+.tourn-place-value { display: flex; align-items: center; gap: 4px; flex: 0 1 120px; min-width: 0; }
+.tourn-place-value .input { width: 100%; min-width: 0; }
+.tourn-place-amount { margin-left: auto; }
+
+.tourn-payouts { list-style: none; margin: 0; padding: 0; }
+.tourn-payout {
+  display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-3);
+  padding: var(--space-3) 0; border-top: 1px solid var(--color-divider);
+}
+.tourn-paid { display: flex; align-items: center; gap: 6px; font-size: 13px; min-height: 40px; }
+
+@media (max-width: 480px) {
+  .tourn-stat-value { font-size: 17px; }
+  .tourn-link-sub { display: block; }
+}
