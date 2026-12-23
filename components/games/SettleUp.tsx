@@ -166,7 +166,7 @@ export function SettlePanel({
           ))}
           {banker === null ? (
             <span className="text-dim" style={{ fontSize: 13, alignSelf: "center" }}>
-              Everyone pays — or is paid by — the banker.
+              Pick the banker to settle — everyone pays, or is paid by, them.
             </span>
           ) : null}
         </div>

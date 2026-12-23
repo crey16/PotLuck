@@ -3,7 +3,7 @@
    (never .card — that is a playing-card face). Row rhythm matches
    SessionShell's entry log. */
 
-.selfentry { display: grid; gap: var(--space-3); }
+.selfentry { padding: var(--space-4); display: grid; gap: var(--space-3); }
 
 .selfentry-head {
   display: flex; flex-wrap: wrap; align-items: baseline;
