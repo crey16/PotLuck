@@ -1,1 +1,46 @@
-/* player self-entry (#14) — reserved partial; imported from app/globals.css by #2. */
+/* player self-entry (#14) — the viewer's own seat on a live session:
+   their entries and a compact buy-in / cash-out form. One .blueprint panel
+   (never .card — that is a playing-card face). Row rhythm matches
+   SessionShell's entry log. */
+
+.selfentry { display: grid; gap: var(--space-3); }
+
+.selfentry-head {
+  display: flex; flex-wrap: wrap; align-items: baseline;
+  justify-content: space-between; gap: var(--space-2);
+}
+.selfentry-title { margin: 0; font-size: 18px; overflow-wrap: anywhere; }
+.selfentry-totals { font-size: 14px; color: var(--ink-dim); font-variant-numeric: tabular-nums; }
+.selfentry-up { color: var(--good); }
+.selfentry-down { color: var(--crit); }
+
+.selfentry-list { list-style: none; margin: 0; padding: 0; }
+.selfentry-row {
+  display: flex; align-items: baseline; gap: var(--space-3);
+  padding: 8px 0; font-size: 14px;
+  border-bottom: 1px solid var(--color-divider);
+}
+.selfentry-void { opacity: 0.5; text-decoration: line-through; }
+.selfentry-time { color: var(--ink-dim); font-variant-numeric: tabular-nums; }
+.selfentry-what { flex: 1; min-width: 0; }
+.selfentry-amount { font-variant-numeric: tabular-nums; }
+.selfentry-undo { padding: 2px 8px; font-size: 12px; }
+
+.selfentry-note { margin: 0; font-size: 14px; }
+
+.selfentry-form { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); }
+.selfentry-label { font-size: 13px; color: var(--ink-dim); }
+.selfentry-input { flex: 1 1 120px; min-width: 0; font-size: 18px; }
+.selfentry-buttons { display: flex; gap: var(--space-2); }
+.selfentry-buttons .btn { padding: 8px 12px; }
+
+.selfentry-error { margin: 0; color: var(--crit); font-size: 13px; }
+
+/* Phones: 44px tap targets (the M8.9 audit rule), full-width buttons. */
+@media (hover: none) and (pointer: coarse) {
+  .selfentry-buttons .btn, .selfentry-undo { min-height: 44px; }
+}
+@media (max-width: 480px) {
+  .selfentry-buttons { width: 100%; }
+  .selfentry-buttons .btn { flex: 1 1 0; }
+}
