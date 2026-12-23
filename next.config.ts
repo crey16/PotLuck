@@ -1,6 +1,17 @@
 import type { NextConfig } from "next";
 
+/**
+ * Container build (docker/web.Dockerfile) — DEPLOY_TARGET=container.
+ *
+ * Emits a self-contained `node server.js` bundle and proxies /api/* to the
+ * FastAPI service at API_ORIGIN. Both are read at BUILD time: Next compiles
+ * rewrites into the routes manifest, so API_ORIGIN is a build argument of the
+ * image, not a runtime setting. Unset, this file behaves exactly as on Vercel.
+ */
+const containerBuild = process.env.DEPLOY_TARGET === "container";
+
 const nextConfig: NextConfig = {
+  ...(containerBuild ? { output: "standalone" as const } : {}),
   /**
    * Solve files are immutable because their PATH is content-addressed — M8.8C.
    *
@@ -46,6 +57,15 @@ const nextConfig: NextConfig = {
         {
           source: "/api/:path*",
           destination: `http://127.0.0.1:${apiPort}/api/:path*`,
+        },
+      ];
+    }
+    if (containerBuild) {
+      const apiOrigin = (process.env.API_ORIGIN ?? "http://api:8000").replace(/\/+$/, "");
+      return [
+        {
+          source: "/api/:path*",
+          destination: `${apiOrigin}/api/:path*`,
         },
       ];
     }
