@@ -7,12 +7,12 @@ the reserved number and marks the row below as written.
 
 | Number | Owner | Purpose | Status |
 |---|---|---|---|
-| 0011 | #11 | Home game payment links | reserved |
-| 0012 | #12 | Home game ledger disputes | reserved |
-| 0013 | #13 | Home game tournaments | reserved |
-| 0014 | #14 | Home game player self-entry | reserved |
-| 0015 | #15 | Live-session realtime publication | reserved |
-| 0016 | — | spare | unclaimed |
+| 0011 | #11 | Home game payment links | applied 2026-12-23 |
+| 0012 | #12 | Home game ledger disputes | applied 2026-12-23 |
+| 0013 | #13 | Home game tournaments | applied 2026-12-23 |
+| 0014 | #14 | Home game player self-entry | applied 2026-12-23 |
+| 0015 | #15 | Live-session realtime publication | applied 2026-12-23 |
+| 0016 | games-grants | Narrow anon/authenticated grants on the 0010/0011 games tables | written |
 | 0017 | — | spare | unclaimed |
 | 0018 | — | spare | unclaimed |
 | 0019 | — | spare | unclaimed |
@@ -40,5 +40,5 @@ the issue as owner.
 **`0009_m87c_completion_kind_constraint.sql` is written but NOT applied to
 production.** It must run after the M8.7C code is deployed, and it refuses to
 run while any completed hand is missing its `completion_kind`. 0001–0008 and
-0010 are applied. Do not assume the numbers below 0011 are a contiguous,
+0010–0015 are applied. Do not assume the numbers below 0011 are a contiguous,
 fully-applied prefix.
