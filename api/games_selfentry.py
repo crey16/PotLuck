@@ -31,7 +31,8 @@ The rules, and where each comes from:
 - Who entered it: session_entries.created_by (NOT NULL since 0010) already
   records the user, on every path. 0014 adds entry_source = 'self' so the
   ledger also says which rule set authorized the row — a fact a later
-  claim change can't rewrite. Rows from api/games.py stay NULL.
+  claim change can't rewrite. Rows from api/games.py's shared entry form
+  are stamped 'ledger' (#42); imports and older rows stay NULL.
 - Corrections use the existing void flow in api/games.py unchanged: the
   recorder (this player) or an owner/admin can void a self-entry.
 
@@ -53,9 +54,8 @@ from api.games import MAX_ENTRY_CENTS, _session_for_member, direction_for_kind
 router = APIRouter()
 
 # Vocabulary of session_entries.entry_source (migration 0014). 'ledger' is
-# reserved for the shared entry form in api/games.py once it stamps its
-# rows (a follow-up — that file is not this issue's); NULL means "written
-# by a path that does not record its source".
+# the shared entry form in api/games.py (add_entry, #42); NULL means
+# "written by a path that does not record its source" (imports, pre-#42).
 ENTRY_SOURCES = ("ledger", "self")
 SELF_SOURCE = "self"
 

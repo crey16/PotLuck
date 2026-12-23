@@ -104,20 +104,29 @@ export function SessionShell({
         ]);
         const s = sessionRows.find((row) => row.id === sessionId) ?? null;
         if (!g || !s) return { uid, found: null };
-        const [memberRows, playerRows, seatedRows, entryRows, settlementRows, disputeRows] =
+        // The open-dispute count is advisory (settling is never blocked), so
+        // a failed disputes read degrades to 0 instead of failing the page.
+        const loadOpenDisputes = async () => {
+          try {
+            const disputeRows = await fetchSessionDisputes(supabase, sessionId);
+            const resolutionRows = await fetchDisputeResolutions(
+              supabase,
+              disputeRows.map((d) => d.id)
+            );
+            return openCount(joinDisputes(disputeRows, resolutionRows));
+          } catch {
+            return 0;
+          }
+        };
+        const [memberRows, playerRows, seatedRows, entryRows, settlementRows, disputesOpen] =
           await Promise.all([
             fetchGroupMembers(supabase, groupId),
             fetchGroupPlayers(supabase, groupId),
             fetchSessionPlayers(supabase, sessionId),
             fetchSessionEntries(supabase, [sessionId]),
             fetchSettlements(supabase, sessionId),
-            fetchSessionDisputes(supabase, sessionId),
+            loadOpenDisputes(),
           ]);
-        const resolutionRows = await fetchDisputeResolutions(
-          supabase,
-          disputeRows.map((d) => d.id)
-        );
-        const disputesOpen = openCount(joinDisputes(disputeRows, resolutionRows));
         return {
           uid,
           found: {
