@@ -59,6 +59,7 @@ export function SettlePanel({
   awaitingCashouts,
   players,
   playerNames,
+  openDisputes = 0,
   onSettled,
 }: {
   sessionId: string;
@@ -69,6 +70,9 @@ export function SettlePanel({
   awaitingCashouts: boolean;
   players: string[]; // seated player ids
   playerNames: Map<string, string>;
+  /** Open ledger disputes on this night. A warning, never a block: settling
+   * with disputes open is allowed by design (#12, api/games_disputes.py). */
+  openDisputes?: number;
   onSettled: () => Promise<void>;
 }) {
   const [mode, setMode] = useState<SettlementMode>("banker");
@@ -192,6 +196,25 @@ export function SettlePanel({
         </div>
       ) : null}
 
+      {openDisputes > 0 ? (
+        <p
+          role="status"
+          style={{
+            margin: 0,
+            fontSize: 13,
+            padding: "var(--space-2) var(--space-3)",
+            borderLeft: "3px solid var(--warn)",
+            background: "var(--warn-fill)",
+          }}
+        >
+          <strong>
+            {openDisputes} open dispute{openDisputes === 1 ? "" : "s"}
+          </strong>{" "}
+          on this ledger. You can still settle — disputed amounts are settled
+          as recorded, so rule on them first if one changes an amount.
+        </p>
+      ) : null}
+
       {error ? <p style={{ margin: 0, color: "var(--crit)" }}>{error}</p> : null}
 
       <div style={{ display: "flex", gap: "var(--space-2)" }}>
@@ -305,7 +328,7 @@ export function SettlementList({
           );
         })
       )}
-      {/* Foundation slot (#2, filled by #11): renders nothing until then. */}
+      {/* Tap-to-pay links and the payee's handle editor (#11). */}
       <PaymentLinks
         sessionId={sessionId}
         settlements={settlements}

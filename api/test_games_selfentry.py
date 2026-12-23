@@ -383,9 +383,9 @@ def test_settled_and_void_sessions_are_refused(db, world):
 
 
 @needs_db
-def test_existing_ledger_path_still_writes_without_a_source(db, world):
-    """No change to existing /games behaviour: api/games.py's insert does
-    not know entry_source exists, and its rows stay NULL."""
+def test_existing_ledger_path_stamps_ledger(db, world):
+    """The shared entry form in api/games.py stamps its rows 'ledger'
+    (#42), distinct from a player's own 'self' entries."""
     from api.games import EntryIn, add_entry
 
     add_entry(
@@ -394,7 +394,7 @@ def test_existing_ledger_path_still_writes_without_a_source(db, world):
         world["owner"],
     )
     [row] = _entries(db, world["sid"])
-    assert row[0] == world["gus_p"] and row[4] == world["owner"] and row[5] is None
+    assert row[0] == world["gus_p"] and row[4] == world["owner"] and row[5] == "ledger"
 
 
 @needs_db

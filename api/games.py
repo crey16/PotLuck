@@ -30,6 +30,10 @@ from api.deps import current_user_id
 router = APIRouter()
 
 ENTRY_KINDS = ("buyin", "rebuy", "addon", "cashout")
+
+# session_entries.entry_source (migration 0014) for rows the shared entry
+# form writes. Self-entry writes 'self'; imports and older rows stay NULL.
+LEDGER_SOURCE = "ledger"
 SETTLEMENT_MODES = ("banker", "fewest_transfers")
 
 # No 0/O/1/I/L — codes get read out loud across a poker table.
@@ -44,6 +48,25 @@ def new_invite_code() -> str:
 
 def can_manage(role: str | None) -> bool:
     return role in ("owner", "admin")
+
+
+def may_enter_for(
+    role: str | None, claimed_player_id: str | None, target_player_id: str
+) -> bool:
+    """Who may record ledger money for a seated player (#42). The ledger is
+    banker-owned (docs/19): owners and admins enter for anyone. A plain
+    member enters only for the roster player they have claimed — the same
+    player self-entry resolves for them — never for someone else."""
+    if role is None:
+        return False
+    if can_manage(role):
+        return True
+    # UUIDs compare case-insensitively: Postgres accepts either case in the
+    # request, and `id::text` is always lower.
+    return (
+        claimed_player_id is not None
+        and claimed_player_id.lower() == target_player_id.lower()
+    )
 
 
 def title_case_name(name: str) -> str:
@@ -650,12 +673,30 @@ def add_entry(
     with get_connection() as conn:
         try:
             with conn.cursor() as cur:
-                _, session_status, _, _ = _session_for_member(
+                group_id, session_status, _, role = _session_for_member(
                     cur, session_id, user_id
                 )
                 if session_status != "live":
                     raise HTTPException(
                         status.HTTP_409_CONFLICT, "session is not live"
+                    )
+                claimed_player_id = None
+                if not can_manage(role):
+                    cur.execute(
+                        """
+                        select id::text from group_players
+                        where group_id = %s and claimed_by_user_id = %s
+                          and archived_at is null
+                        """,
+                        (group_id, user_id),
+                    )
+                    row = cur.fetchone()
+                    claimed_player_id = row[0] if row else None
+                if not may_enter_for(role, claimed_player_id, body.player_id):
+                    raise HTTPException(
+                        status.HTTP_403_FORBIDDEN,
+                        "only owners and admins can enter amounts for "
+                        "another player",
                     )
                 cur.execute(
                     """
@@ -672,8 +713,8 @@ def add_entry(
                     """
                     insert into session_entries
                         (session_id, player_id, direction, kind, amount_cents,
-                         created_by)
-                    values (%s, %s, %s, %s, %s, %s)
+                         created_by, entry_source)
+                    values (%s, %s, %s, %s, %s, %s, %s)
                     returning id, occurred_at
                     """,
                     (
@@ -683,6 +724,7 @@ def add_entry(
                         body.kind,
                         body.amount_cents,
                         user_id,
+                        LEDGER_SOURCE,
                     ),
                 )
                 entry_id, occurred_at = cur.fetchone()
