@@ -444,34 +444,37 @@ export function GroupShell({ groupId }: { groupId: string }) {
             </div>
           ) : null}
 
-          <div style={{ display: "flex", gap: "var(--space-2)" }}>
+          {/* A real form, so Enter on a keyboard and "Go" on a phone keyboard
+              both submit, through the same guard as the button. */}
+          <form
+            style={{ display: "flex", gap: "var(--space-2)" }}
+            onSubmit={(e) => {
+              e.preventDefault();
+              const name = guestName.trim();
+              if (busy || !name) return;
+              void withReload(() => addGuestPlayer(groupId, name)).then(
+                (ok) => ok && setGuestName("")
+              );
+            }}
+          >
             <input
               className="input"
-              style={{ flex: 1 }}
-              placeholder="Add a guest — name only, no account needed"
+              style={{ flex: 1, minWidth: 0 }}
+              placeholder="Guest name (no account needed)"
+              aria-label="Guest name"
+              enterKeyHint="done"
               value={guestName}
               maxLength={60}
               onChange={(e) => setGuestName(e.target.value)}
-              onKeyDown={(e) =>
-                e.key === "Enter" &&
-                guestName.trim() &&
-                void withReload(() => addGuestPlayer(groupId, guestName.trim())).then(
-                  (ok) => ok && setGuestName("")
-                )
-              }
             />
             <button
+              type="submit"
               className="btn btn-secondary"
               disabled={busy || !guestName.trim()}
-              onClick={() =>
-                void withReload(() => addGuestPlayer(groupId, guestName.trim())).then(
-                  (ok) => ok && setGuestName("")
-                )
-              }
             >
               Add
             </button>
-          </div>
+          </form>
 
           {myRole === "owner" || myRole === "admin" ? (
             <div className="blueprint" style={{ padding: "var(--space-4)", display: "grid", gap: "var(--space-3)" }}>
