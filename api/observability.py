@@ -44,6 +44,24 @@ Cold and warm observations are never pooled into one distribution downstream
 (`lib/observability/stats.ts` keeps them apart), because a 300–800ms runtime
 boot describes no warm request.
 
+## Prometheus metrics (#10)
+
+The same middleware also feeds four Prometheus series — request count,
+latency histogram, in-flight gauge and exception count — into
+``METRICS_REGISTRY``, which ``api/metrics.py`` exposes behind a token. There is
+deliberately no second middleware: one place measures a request, so the log
+line and the histogram can never disagree about which route or how long.
+
+Labels obey the same rules as the log line, for a sharper reason: every
+distinct label value is a time series held in memory forever. ``route`` is the
+matched template (``unmatched`` otherwise), ``method`` is folded to ``OTHER``
+outside a fixed set (Starlette accepts any token as a method), and ``status``
+is reduced to its class. ``infra/metrics-contract.md`` is the authority on the
+names; ``test_metrics.py`` pins the two together.
+
+Metrics are recorded whatever ``PERF_LOG`` says: they cost no log volume and
+are invisible unless ``METRICS_TOKEN`` turns the endpoint on.
+
 ## What is never logged
 
 No user id, no bearer token, no request body, no response body, no cookie, no
@@ -61,6 +79,20 @@ import sys
 import time
 from typing import Any, Callable
 
+from prometheus_client import (
+    CONTENT_TYPE_LATEST,
+    CollectorRegistry,
+    Counter,
+    Gauge,
+    Histogram,
+    disable_created_metrics,
+    generate_latest,
+)
+
+# Without this every counter/histogram child also exports a `_created` gauge,
+# doubling the series count for a timestamp no dashboard reads.
+disable_created_metrics()
+
 # Must equal VALID_REQUEST_ID in lib/observability/requestId.ts.
 # test_observability.py reads that file and asserts the two agree.
 _VALID_REQUEST_ID = re.compile(r"^[A-Za-z0-9_-]{8,64}$")
@@ -71,6 +103,115 @@ REQUEST_ID_HEADER = "x-request-id"
 # start" — never mixed inside one subtraction.
 _IMPORTED_AT = time.perf_counter()
 _served = 0
+
+
+# ------------------------------------------------------------------ metrics
+
+# Seconds. Dense from 5ms to 1s because that is where a warm request and a
+# 300–800ms cold start both land — p95 interpolates linearly inside a bucket,
+# so the 0.3/0.5/0.75/1.0 edges are what keep a cold-start p95 from being a
+# guess. 2.5/5/10 reach Vercel's 10s free-plan timeout; 30 marks a request that
+# hung on the psycopg pool (its ~30s acquisition timeout), past which only
+# +Inf remains. Changing these is a contract change: see
+# infra/metrics-contract.md.
+LATENCY_BUCKETS: tuple[float, ...] = (
+    0.005, 0.01, 0.025, 0.05, 0.1, 0.2, 0.3, 0.5, 0.75,
+    1.0, 1.5, 2.5, 5.0, 10.0, 30.0,
+)
+
+# Anything else becomes OTHER: an arbitrary method token must not mint series.
+_KNOWN_METHODS = frozenset(
+    {"GET", "HEAD", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"}
+)
+
+
+def _build_registry() -> CollectorRegistry:
+    """A registry of our own, not prometheus_client's global one.
+
+    Owning it means a test or a library that registers on the global
+    registry cannot leak series into the exposition, and the platform
+    collectors are a deliberate choice here rather than an import side effect.
+    In multiprocess mode (``PROMETHEUS_MULTIPROC_DIR`` set) the process
+    collectors describe only whichever worker answered the scrape, so they are
+    left out and ``api/metrics.py`` aggregates the shared files instead.
+    """
+    registry = CollectorRegistry(auto_describe=True)
+    if not os.environ.get("PROMETHEUS_MULTIPROC_DIR"):
+        from prometheus_client import (
+            GCCollector,
+            PlatformCollector,
+            ProcessCollector,
+        )
+
+        # ProcessCollector reads /proc, so it is empty on macOS dev machines
+        # and populated in a Linux pod — which is the target.
+        ProcessCollector(registry=registry)
+        PlatformCollector(registry=registry)
+        GCCollector(registry=registry)
+    return registry
+
+
+METRICS_REGISTRY = _build_registry()
+
+HTTP_REQUESTS = Counter(
+    "potluck_http_requests_total",
+    "HTTP requests completed, by method, matched route template and status class.",
+    ("method", "route", "status_class"),
+    registry=METRICS_REGISTRY,
+)
+HTTP_DURATION = Histogram(
+    "potluck_http_request_duration_seconds",
+    "Wall time inside the API middleware, from request start to response.",
+    ("method", "route"),
+    buckets=LATENCY_BUCKETS,
+    registry=METRICS_REGISTRY,
+)
+HTTP_IN_PROGRESS = Gauge(
+    "potluck_http_requests_in_progress",
+    "Requests currently inside the API middleware.",
+    ("method",),
+    multiprocess_mode="livesum",
+    registry=METRICS_REGISTRY,
+)
+HTTP_EXCEPTIONS = Counter(
+    "potluck_http_request_exceptions_total",
+    "Unhandled exceptions raised by a route, by exception class name.",
+    ("method", "route", "exception"),
+    registry=METRICS_REGISTRY,
+)
+
+
+def metric_method(method: str) -> str:
+    upper = (method or "").upper()
+    return upper if upper in _KNOWN_METHODS else "OTHER"
+
+
+def status_class(status: int) -> str:
+    return f"{status // 100}xx" if 100 <= status <= 599 else "unknown"
+
+
+def render_latest() -> tuple[bytes, str]:
+    """Exposition bytes and content type for the registry in use."""
+    if os.environ.get("PROMETHEUS_MULTIPROC_DIR"):
+        from prometheus_client import multiprocess
+
+        registry = CollectorRegistry()
+        multiprocess.MultiProcessCollector(registry)
+        return generate_latest(registry), CONTENT_TYPE_LATEST
+    return generate_latest(METRICS_REGISTRY), CONTENT_TYPE_LATEST
+
+
+def _record_metrics(
+    method: str, route: str, status: int, seconds: float, error: str | None
+) -> None:
+    try:
+        HTTP_REQUESTS.labels(method, route, status_class(status)).inc()
+        HTTP_DURATION.labels(method, route).observe(seconds)
+        if error:
+            HTTP_EXCEPTIONS.labels(method, route, error[:64]).inc()
+    except Exception:
+        # Instrumentation must never fail the request it is measuring.
+        pass
 
 
 def is_valid_request_id(value: str | None) -> bool:
@@ -164,6 +305,9 @@ def install(app: Any) -> None:
         is_cold = _served == 0
         _served += 1
 
+        method = metric_method(request.method)
+        in_progress = HTTP_IN_PROGRESS.labels(method)
+        in_progress.inc()
         started = time.perf_counter()
         status = 500
         error: str | None = None
@@ -174,12 +318,16 @@ def install(app: Any) -> None:
             error = type(exc).__name__
             raise
         finally:
-            elapsed_ms = (time.perf_counter() - started) * 1000
+            elapsed = time.perf_counter() - started
+            in_progress.dec()
+            elapsed_ms = elapsed * 1000
+            route = route_key(request)
+            _record_metrics(method, route, status, elapsed, error)
             event: dict[str, Any] = {
                 "evt": "api.request",
                 "rid": request_id,
                 "trace": trace_of(request_id),
-                "route": route_key(request),
+                "route": route,
                 "method": request.method,
                 "ms": round(elapsed_ms, 1),
                 "status": status,

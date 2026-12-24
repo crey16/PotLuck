@@ -1,0 +1,48 @@
+/* live-session realtime (#15) — reserved partial; imported from app/globals.css by #2.
+   A small, quiet connection indicator under the session. No blur, no
+   backdrop-filter (the iOS Safari GPU budget — see CLAUDE.md). */
+
+.live-sync {
+  display: flex;
+  justify-content: flex-end;
+}
+
+.live-sync-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  padding: 3px 10px;
+  border-radius: var(--r-sm) !important;
+  box-shadow: none;
+  font-family: var(--font-body);
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  color: var(--ink-dim);
+}
+
+.live-sync-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: currentColor;
+  flex: none;
+}
+
+.live-sync--live .live-sync-dot {
+  color: var(--color-accent);
+  animation: live-sync-pulse 2.4s ease-in-out infinite;
+}
+
+.live-sync--reconnecting .live-sync-dot {
+  color: var(--color-neutral-500);
+}
+
+@keyframes live-sync-pulse {
+  0%, 100% { opacity: 1; }
+  50% { opacity: 0.35; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .live-sync--live .live-sync-dot { animation: none; }
+}

@@ -1,0 +1,59 @@
+# Build context for docker/web.Dockerfile and docker/api.Dockerfile.
+# Default-exclude anything secret, generated, local-only or large; each
+# Dockerfile then COPYs only the paths it needs.
+
+# Secrets — never in a build context, let alone a layer.
+.env*
+*.pem
+
+# Dependencies and build output (rebuilt inside the image)
+node_modules
+.next
+out
+build
+coverage
+*.tsbuildinfo
+next-env.d.ts
+.venv
+venv
+**/__pycache__
+**/*.pyc
+.pytest_cache
+
+# Generated from solver/pack by scripts/sync-solve-pack.mjs at build time
+public/solves
+
+# Real people's money — the normalised Poker_Tracker export
+scripts/data
+
+# Offline solver tooling: build artifacts and solve outputs
+solver/target
+solver/out
+solver/ev
+solver/ev-*
+solver/*.log
+
+# Local planning, reference and agent material
+docs
+reference
+.superpowers
+CLAUDE.md
+AGENTS.md
+HCWK Wizard Redesign v2.html
+PRODUCT_AUDIT_GTO_WIZARD.md
+
+# VCS, editor, CI and logs
+.git
+.githooks
+.github
+.idea
+.vscode
+.vercel
+.DS_Store
+*.log
+logs
+
+# The container definitions themselves
+docker
+compose.yaml
+.dockerignore
