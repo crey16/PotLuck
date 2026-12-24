@@ -4,12 +4,14 @@
 // happen, a running on-the-table total, the entry timeline with void, and
 // the settle-up panel. Once settled it renders the transfer list.
 //
-// The banker-owned ledger rule (docs/19): any group member can record
-// entries — players without accounts can't, guests are rows not users —
-// and everything is written through the API, which re-derives direction
-// from kind and enforces the balance invariant at settle time.
+// The banker-owned ledger rule (docs/19, tightened in #42): owners and
+// admins record entries for anyone seated; a plain member records only for
+// the roster player they have claimed. api/games.py enforces that — this
+// screen only hides the buttons the API would refuse. Everything is written
+// through the API, which re-derives direction from kind and enforces the
+// balance invariant at settle time.
 
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { loadSupabaseClient } from "@/lib/supabase/lazyClient";
 import { supabaseConfigured } from "@/lib/supabase/env";
@@ -19,9 +21,12 @@ import {
   fetchGroupPlayers,
   fetchGroupSessions,
   fetchSessionEntries,
+  fetchDisputeResolutions,
+  fetchSessionDisputes,
   fetchSessionPlayers,
   fetchSettlements,
 } from "@/lib/games/queries";
+import { joinDisputes, openCount } from "@/lib/games/disputes";
 import {
   GamesApiError,
   addEntry,
@@ -39,6 +44,9 @@ import type {
   SettlementRecord,
 } from "@/lib/games/types";
 import { SettlePanel, SettlementList } from "./SettleUp";
+import { Disputes } from "./extras/Disputes";
+import { LiveSync } from "./extras/LiveSync";
+import { SelfEntry } from "./extras/SelfEntry";
 
 type LoadState = "loading" | "ready" | "missing" | "error";
 
@@ -65,6 +73,13 @@ export function SessionShell({
   const [settlements, setSettlements] = useState<SettlementRecord[]>([]);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const [openDisputes, setOpenDisputes] = useState(0);
+  // Bumped after every successful reload — a host write, a self-entry, a
+  // dispute ruling or a remote change — so the extras panels refetch at
+  // once instead of waiting for the tab to regain focus.
+  const [version, setVersion] = useState(0);
+  // The panels load themselves on mount, so the first load does not bump.
+  const loadedOnce = useRef(false);
 
   // Which player's amount pad is open, and for what.
   const [pad, setPad] = useState<{ playerId: string; kind: "buyin" | "cashout" } | null>(null);
@@ -89,17 +104,40 @@ export function SessionShell({
         ]);
         const s = sessionRows.find((row) => row.id === sessionId) ?? null;
         if (!g || !s) return { uid, found: null };
-        const [memberRows, playerRows, seatedRows, entryRows, settlementRows] =
+        // The open-dispute count is advisory (settling is never blocked), so
+        // a failed disputes read degrades to 0 instead of failing the page.
+        const loadOpenDisputes = async () => {
+          try {
+            const disputeRows = await fetchSessionDisputes(supabase, sessionId);
+            const resolutionRows = await fetchDisputeResolutions(
+              supabase,
+              disputeRows.map((d) => d.id)
+            );
+            return openCount(joinDisputes(disputeRows, resolutionRows));
+          } catch {
+            return 0;
+          }
+        };
+        const [memberRows, playerRows, seatedRows, entryRows, settlementRows, disputesOpen] =
           await Promise.all([
             fetchGroupMembers(supabase, groupId),
             fetchGroupPlayers(supabase, groupId),
             fetchSessionPlayers(supabase, sessionId),
             fetchSessionEntries(supabase, [sessionId]),
             fetchSettlements(supabase, sessionId),
+            loadOpenDisputes(),
           ]);
         return {
           uid,
-          found: { s, memberRows, playerRows, seatedRows, entryRows, settlementRows },
+          found: {
+            s,
+            memberRows,
+            playerRows,
+            seatedRows,
+            entryRows,
+            settlementRows,
+            disputesOpen,
+          },
         };
       })
       .then((loaded) => {
@@ -114,7 +152,10 @@ export function SessionShell({
         setSeated(loaded.found.seatedRows);
         setEntries(loaded.found.entryRows);
         setSettlements(loaded.found.settlementRows);
+        setOpenDisputes(loaded.found.disputesOpen);
         setState("ready");
+        if (loadedOnce.current) setVersion((v) => v + 1);
+        loadedOnce.current = true;
       })
       .catch(() => {
         setState("error");
@@ -178,6 +219,14 @@ export function SessionShell({
     () => members.find((m) => m.user_id === myId)?.role ?? null,
     [members, myId]
   );
+  const canManage = myRole === "owner" || myRole === "admin";
+  // fetchGroupPlayers returns the non-archived roster only, which is the
+  // same "live claim" the API checks.
+  const myPlayerId = useMemo(
+    () => players.find((p) => myId !== null && p.claimed_by_user_id === myId)?.id ?? null,
+    [players, myId]
+  );
+  const canEnterFor = (playerId: string) => canManage || playerId === myPlayerId;
 
   if (!configured)
     return <p className="text-dim">Supabase is not configured — no sessions without accounts.</p>;
@@ -290,7 +339,7 @@ export function SessionShell({
                     {formatCents(net, true)}
                   </span>
                 ) : null}
-                {live ? (
+                {live && canEnterFor(sp.player_id) ? (
                   <div style={{ display: "flex", gap: "var(--space-2)" }}>
                     <button
                       className="btn btn-secondary"
@@ -317,7 +366,7 @@ export function SessionShell({
                   </div>
                 ) : null}
               </div>
-              {padOpen && pad ? (
+              {padOpen && pad && canEnterFor(sp.player_id) ? (
                 <div style={{ marginTop: "var(--space-3)", display: "grid", gap: "var(--space-2)" }}>
                   <div style={{ display: "flex", gap: "var(--space-2)" }}>
                     <input
@@ -483,17 +532,27 @@ export function SessionShell({
           )}
           players={seated.map((sp) => sp.player_id)}
           playerNames={playerNames}
+          openDisputes={openDisputes}
+          canSettle={canManage}
           onSettled={reload}
         />
       ) : session.status === "settled" ? (
         <SettlementList
           settlements={settlements}
           playerNames={playerNames}
-          canReopen={myRole === "owner" || myRole === "admin"}
+          canReopen={canManage}
+          canManage={canManage}
+          myPlayerId={myPlayerId}
           sessionId={sessionId}
           onChanged={reload}
         />
       ) : null}
+
+      {/* The extras (#12, #14, #15). `version` makes the first two refetch
+          right after any write that reloads this screen. */}
+      <SelfEntry groupId={groupId} sessionId={sessionId} version={version} onChanged={reload} />
+      <Disputes groupId={groupId} sessionId={sessionId} version={version} onChanged={reload} />
+      <LiveSync groupId={groupId} sessionId={sessionId} onRemoteChange={reload} />
     </div>
   );
 }

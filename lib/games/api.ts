@@ -33,7 +33,14 @@ export class GamesApiError extends Error {
   }
 }
 
-async function authRequest<T>(path: string, init: RequestInit = {}): Promise<T> {
+/**
+ * The one bearer-token request for every home-game write. Exported so the
+ * feature modules (payments, self-entry) reuse it instead of carrying their
+ * own copy. Those modules are not "use client", so they must load this one
+ * lazily — `await import("./api")` — never with a static value import (the
+ * server/client boundary guard, components/drill/clientBoundary.test.ts).
+ */
+export async function authRequest<T>(path: string, init: RequestInit = {}): Promise<T> {
   if (!supabaseConfigured()) throw new GamesApiError("Supabase is not configured.");
   const supabase = await loadSupabaseClient();
   const {

@@ -1,7 +1,7 @@
-import test from "node:test";
+import test, { type TestContext } from "node:test";
 import assert from "node:assert/strict";
 
-import { readdirSync, readFileSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync } from "node:fs";
 
 import { EQUAL_WEIGHTS, loadEvTable, loadFlopWeights } from "../preflop/evtable";
 
@@ -22,9 +22,21 @@ import { EQUAL_WEIGHTS, loadEvTable, loadFlopWeights } from "../preflop/evtable"
  * written down because both are natural and both are wrong. See below.
  */
 
-const equalTable = loadEvTable("solver/ev/iter4", EQUAL_WEIGHTS);
+// solver/ev/ is git-ignored, so on a clean checkout these EVs are absent. Load
+// them only when present (never at module scope unguarded, which would crash
+// the whole file on load), and skip each test that needs them otherwise.
+const EV_DIR = "solver/ev/iter4";
+const HAVE_EV = existsSync(EV_DIR);
+const equalTable = HAVE_EV ? loadEvTable(EV_DIR, EQUAL_WEIGHTS) : null!;
 
-test("a hand's EV can far exceed the STARTING pot, and that is correct", () => {
+function skipWithoutEv(t: TestContext): boolean {
+  if (HAVE_EV) return false;
+  t.skip(`${EV_DIR} is absent (solver/ev is git-ignored)`);
+  return true;
+}
+
+test("a hand's EV can far exceed the STARTING pot, and that is correct", (t) => {
+  if (skipWithoutEv(t)) return;
   // `expected_values` returns a share of the FINAL pot, and money goes in
   // postflop: with 975 behind, a hand that gets it in and wins is worth ~153
   // chips on a 55-chip starting pot. Asserting `value <= pot` looks like a
@@ -52,7 +64,8 @@ test("a hand's EV can far exceed the STARTING pot, and that is correct", () => {
   }
 });
 
-test("the two players' range-weighted EVs sum to the starting pot, per flop", () => {
+test("the two players' range-weighted EVs sum to the starting pot, per flop", (t) => {
+  if (skipWithoutEv(t)) return;
   // docs/14's invariant, and the one that catches a sign or netting error
   // anywhere in the pipeline. It is about the RANGE-weighted mean — each hand
   // counted by its weight in the range — not the combo-count-weighted one.
@@ -60,8 +73,8 @@ test("the two players' range-weighted EVs sum to the starting pot, per flop", ()
   // weighting, which is why this is checked against the raw export instead of
   // against a class mean. Asserting it at the class level gives 49.71 and
   // looks like a broken invariant when it is a misapplied one.
-  for (const file of readdirSync("solver/ev/iter4").filter((f) => f.endsWith(".ev.json"))) {
-    const d = JSON.parse(readFileSync(`solver/ev/iter4/${file}`, "utf8")) as {
+  for (const file of readdirSync(EV_DIR).filter((f) => f.endsWith(".ev.json"))) {
+    const d = JSON.parse(readFileSync(`${EV_DIR}/${file}`, "utf8")) as {
       flop: string;
       pot: number;
       players: { ev: number[]; weight: number[] }[];
@@ -83,7 +96,8 @@ test("the two players' range-weighted EVs sum to the starting pot, per flop", ()
   }
 });
 
-test("per-flop means genuinely differ between boards", () => {
+test("per-flop means genuinely differ between boards", (t) => {
+  if (skipWithoutEv(t)) return;
   // If every flop reported the pooled mean — the plausible failure of a
   // dropped weight — the curve would report zero sampling error at every N,
   // which would look like spectacular precision.
@@ -96,7 +110,8 @@ test("per-flop means genuinely differ between boards", () => {
   assert.ok(differing > 50, `only ${differing}/169 classes differ between two flops`);
 });
 
-test("hand strength orders correctly POOLED, but not board by board", () => {
+test("hand strength orders correctly POOLED, but not board by board", (t) => {
+  if (skipWithoutEv(t)) return;
   // The second wrong assumption. Aces beat seven-deuce on average, and do NOT
   // beat it on every flop: on 7d6h2c, 72o has two pair and aces have one.
   // A per-board ordering assertion is not an invariant, it is a bet on the
@@ -115,13 +130,14 @@ test("hand strength orders correctly POOLED, but not board by board", () => {
   );
 });
 
-test("per-flop means are unaffected by unequal flop weights", () => {
+test("per-flop means are unaffected by unequal flop weights", (t) => {
+  if (skipWithoutEv(t)) return;
   // The property the curve depends on. A single board solved once has one set
   // of class EVs; how much that board counts in a pooled average is a separate
   // choice and must not change them. This is what makes it valid to resample
   // subsets from one solved run.
   const fake = new Map(equalTable.flops.map((f, i) => [f, (i + 1) / 325]));
-  const weighted = loadEvTable("solver/ev/iter4", fake);
+  const weighted = loadEvTable(EV_DIR, fake);
   assert.ok(Math.max(...weighted.flopWeights) > Math.min(...weighted.flopWeights) * 5);
   for (const player of [0, 1] as const) {
     for (let i = 0; i < equalTable.flops.length; i++) {
@@ -137,7 +153,8 @@ test("per-flop means are unaffected by unequal flop weights", () => {
   }
 });
 
-test("pooling at combo level and averaging per-flop means are DIFFERENT estimators", () => {
+test("pooling at combo level and averaging per-flop means are DIFFERENT estimators", (t) => {
+  if (skipWithoutEv(t)) return;
   // Measured: they differ by a median of ~3 chips and up to 13. `classMean`
   // pools at the combo level weighted by each hand's weight in the range, and
   // a board blocks different combos, so those weights vary per flop.

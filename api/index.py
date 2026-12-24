@@ -19,6 +19,11 @@ from api.deps import current_user_id
 from api.daily import router as daily_router
 from api.friends import router as friends_router
 from api.games import router as games_router
+from api.games_disputes import router as games_disputes_router
+from api.games_payments import router as games_payments_router
+from api.games_selfentry import router as games_selfentry_router
+from api.games_tournaments import router as games_tournaments_router
+from api.metrics import router as metrics_router
 from api.profile import router as profile_router
 from api.play import router as play_router
 from api.placement import (
@@ -48,6 +53,13 @@ app.include_router(games_router)
 app.include_router(profile_router)
 app.include_router(play_router)
 app.include_router(placement_router)
+# Foundation slots (#2): empty until their feature issues fill them, so those
+# issues never need to edit this file.
+app.include_router(games_payments_router)  # #11
+app.include_router(games_disputes_router)  # #12
+app.include_router(games_tournaments_router)  # #13
+app.include_router(games_selfentry_router)  # #14
+app.include_router(metrics_router)  # #10
 
 XP_CORRECT_ANSWER = 10
 

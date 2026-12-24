@@ -31,6 +31,7 @@ from api.play_solver import (
     SOLUTION_VERSION,
     SOLVE_PACK_ID,
     SolveDataError,
+    _SOLVE_DIR,
     _content_hash_from_inputs,
     completion_snapshots,
     STOPPING_POINTS,
@@ -50,10 +51,15 @@ from api.play_solver import (
 )
 
 ROOT = Path(__file__).resolve().parents[1]
-SOLVE_DIR = ROOT / "public" / "solves" / "srp-btn-bb"
+# The canonical, committed pack — the directory the API itself grades from
+# (``play_solver._SOLVE_DIR``).  Never ``public/solves/``: that is a git-ignored
+# build-time copy under a fingerprint subfolder, absent on a clean checkout.
+SOLVE_DIR = ROOT / "solver" / "pack" / "srp-btn-bb"
 
 
 def test_catalog_identity_and_digest_cover_every_grading_input() -> None:
+    # Hash the same bytes the API grades from, or this test proves nothing.
+    assert SOLVE_DIR == _SOLVE_DIR
     catalog = load_catalog()
     assert catalog["id"] == SOLVE_PACK_ID
     assert catalog["solution_profile_id"] == SOLUTION_PROFILE_ID
