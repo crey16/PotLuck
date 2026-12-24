@@ -1,6 +1,6 @@
-# Review hints — finishing the k8s manifests (#7)
+# Review hints — changing the k8s manifests (#7)
 
-Things to check when filling in the `TODO(human)` markers. Each one is a
+Things to check when changing these manifests. Each one is a
 failure that renders, validates and applies cleanly, then breaks in
 production.
 
