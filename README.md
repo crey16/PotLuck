@@ -216,10 +216,12 @@ ships to production. What ships is its exported data — the committed solve
 pack in `solver/pack/`, which the API reads to grade `/play` decisions and
 the browser loads from `public/solves/`.
 
-The only solver work to be credited to the author is the planned
-parallelization and distributed job-queue work —
+The planned parallelization and distributed job-queue work —
 [#3](https://github.com/crey16/PotLuck/issues/3) and
-[#4](https://github.com/crey16/PotLuck/issues/4) — and **it is not done yet.**
+[#4](https://github.com/crey16/PotLuck/issues/4) — is not done yet. Like the
+rest of this repository, it is being built with AI coding agents; each piece
+ships with a design document recording what was chosen, why, and the
+alternatives considered.
 
 ## Measured results
 
