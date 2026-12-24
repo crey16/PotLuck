@@ -1,0 +1,54 @@
+# PotLuck on Kubernetes — base.
+#
+# Issue #7. The production-shaped defaults; overlays change only what differs
+# per environment. deploy/k8s/EXPLAINER.md explains every choice in plain
+# English, DESIGN.md holds the longer analysis. Values that can only be known
+# per environment (the Supabase project, the public URL) are spelled
+# REPLACE-ME so they can never be mistaken for a real value.
+#
+# Secrets are NOT rendered by kustomize. The Deployments reference two
+# Secrets that an operator creates out of band:
+#   potluck-api  DATABASE_URL, METRICS_TOKEN   (required)
+#   potluck-web  SUPABASE_SERVICE_ROLE_KEY     (optional)
+# See EXPLAINER.md "Secrets".
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+
+namespace: potluck
+
+# Added to metadata only, never to selectors: selectors are immutable on a
+# Deployment, so a label change here must not force a delete-and-recreate.
+labels:
+  - pairs:
+      app.kubernetes.io/part-of: potluck
+    includeSelectors: false
+
+resources:
+  - namespace.yaml
+  - web-deployment.yaml
+  - api-deployment.yaml
+  - services.yaml
+  - ingress.yaml
+  - hpa.yaml
+  - pdb.yaml
+
+# Public, non-secret configuration read at RUNTIME by both halves.
+#   - web: middleware and server components read NEXT_PUBLIC_* at runtime as
+#     well as having them inlined into the browser bundle at build time. The
+#     two MUST match the values the web image was built with.
+#   - api: api/deps.py falls back from SUPABASE_URL to NEXT_PUBLIC_SUPABASE_URL
+#     for JWT verification, so one key serves both.
+# The anon key is public by construction (it ships in every browser bundle).
+# Server secrets (DATABASE_URL, SUPABASE_SERVICE_ROLE_KEY) never go here.
+configMapGenerator:
+  - name: potluck-public
+    literals:
+      # Each overlay overrides these (behavior: merge) with the SAME project
+      # its web image was built against.
+      - NEXT_PUBLIC_SUPABASE_URL=https://REPLACE-ME.supabase.co
+      - NEXT_PUBLIC_SUPABASE_ANON_KEY=REPLACE-ME
+      - NEXT_PUBLIC_SITE_URL=https://REPLACE-ME.example
+      # api/observability.py treats "no VERCEL_ENV" as development and logs
+      # every request; outside Vercel the switch must be explicit.
+      # "1" during load tests / measurement windows, "0" otherwise.
+      - PERF_LOG=0

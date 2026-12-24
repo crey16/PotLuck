@@ -1,0 +1,135 @@
+# FastAPI under uvicorn (docker/api.Dockerfile). One uvicorn worker per pod:
+# scale with replicas, not --workers, so the HPA and the connection budget
+# (DESIGN.md §5) both count the same thing, and the in-process Prometheus
+# registry stays correct (infra/metrics-contract.md, "Process model").
+#
+# Every number below is explained in deploy/k8s/EXPLAINER.md.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: api
+  labels:
+    app.kubernetes.io/name: api
+    app.kubernetes.io/component: backend
+spec:
+  # No `replicas`: the HPA owns the count. A value here would reset the
+  # Deployment on every `kubectl apply` and the HPA would fight it back.
+  revisionHistoryLimit: 5
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: api
+  strategy:
+    type: RollingUpdate
+    rollingUpdate:
+      # Add one new pod before removing an old one, never drop below the
+      # current count. Surge is 1, not 25%, because every api pod holds up to
+      # 2 pooler connections and the surge pod counts against that budget.
+      maxSurge: 1
+      maxUnavailable: 0
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: api
+        app.kubernetes.io/component: backend
+      annotations:
+        # Conventional discovery hints for #20's Prometheus. They grant no
+        # access: /api/metrics still demands the bearer token from the
+        # potluck-api Secret (infra/metrics-contract.md).
+        prometheus.io/scrape: "true"
+        prometheus.io/port: "8000"
+        prometheus.io/path: /api/metrics
+    spec:
+      automountServiceAccountToken: false
+      # preStop (5s) + the slowest legitimate request (the psycopg pool waits
+      # up to 30s for a connection) + margin. Past this the kubelet SIGKILLs.
+      terminationGracePeriodSeconds: 45
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 10001   # `app` user created in api.Dockerfile
+        runAsGroup: 10001
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: api
+          image: potluck-api   # rewritten by each overlay's `images:`
+          ports:
+            - name: http
+              containerPort: 8000
+          envFrom:
+            - configMapRef:
+                name: potluck-public
+          # Secrets come from the `potluck-api` Secret, which is created OUT
+          # of git (see EXPLAINER.md "Secrets"). Both keys are required: a pod
+          # without them stays in CreateContainerConfigError, which is louder
+          # than an api that boots and then fails every DB route.
+          env:
+            - name: DATABASE_URL
+              valueFrom:
+                secretKeyRef:
+                  name: potluck-api
+                  key: DATABASE_URL
+            - name: METRICS_TOKEN
+              valueFrom:
+                secretKeyRef:
+                  name: potluck-api
+                  key: METRICS_TOKEN
+          # Probes hit /api/health WITHOUT ?db=1 — process liveness only.
+          # A DB check here would turn one Supabase blip into every pod
+          # restarting at once. See DESIGN.md §7.
+          startupProbe:
+            # Up to 2s × 30 = 60s to boot. Observed boot on the local cluster
+            # is a few seconds (EXPLAINER.md); the slack covers a cold node
+            # pulling the image layers into page cache.
+            httpGet:
+              path: /api/health
+              port: http
+            periodSeconds: 2
+            timeoutSeconds: 2
+            failureThreshold: 30
+          readinessProbe:
+            # Out of rotation after ~10s of not answering; back in on the
+            # first success.
+            httpGet:
+              path: /api/health
+              port: http
+            periodSeconds: 5
+            timeoutSeconds: 2
+            failureThreshold: 2
+          livenessProbe:
+            # Looser than readiness: restart only after ~30s of silence. A
+            # pod that is merely busy gets pulled from rotation long before it
+            # gets killed.
+            httpGet:
+              path: /api/health
+              port: http
+            periodSeconds: 10
+            timeoutSeconds: 3
+            failureThreshold: 3
+          resources:
+            requests:
+              # The HPA's CPU percentage is computed against this number.
+              cpu: 100m
+              memory: 128Mi
+            limits:
+              # Memory limit only. A CPU limit causes CFS throttling, which
+              # shows up as p95 spikes that look like an app bug.
+              memory: 384Mi
+          lifecycle:
+            preStop:
+              # Let the endpoint leave the Service/Ingress before SIGTERM, so
+              # requests already routed here are not refused. Built-in sleep
+              # action (k8s >= 1.30): no shell needed.
+              sleep:
+                seconds: 5
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true   # matches compose.yaml `read_only: true`
+            capabilities:
+              drop: ["ALL"]
+          volumeMounts:
+            - name: tmp
+              mountPath: /tmp
+      volumes:
+        - name: tmp   # compose.yaml mounts a tmpfs here; same contract
+          emptyDir:
+            sizeLimit: 64Mi

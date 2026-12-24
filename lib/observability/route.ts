@@ -39,6 +39,8 @@
 const PATTERNS: ReadonlyArray<readonly [RegExp, string]> = [
   [/^\/u\/[^/]+$/, "/u/[username]"],
   [/^\/games\/[^/]+\/session\/[^/]+$/, "/games/[groupId]/session/[sessionId]"],
+  [/^\/games\/[^/]+\/tournaments\/[^/]+$/, "/games/[groupId]/tournaments/[tournamentId]"],
+  [/^\/games\/[^/]+\/tournaments$/, "/games/[groupId]/tournaments"],
   [/^\/games\/[^/]+$/, "/games/[groupId]"],
   [/^\/play\/history\/[^/]+$/, "/play/history/[handId]"],
   [/^\/learn\/[0-9]+\/[0-9]+$/, "/learn/[moduleId]/[lessonId]"],
