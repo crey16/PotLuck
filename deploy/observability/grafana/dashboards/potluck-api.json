@@ -5,7 +5,7 @@
     "potluck",
     "api"
   ],
-  "description": "PotLuck FastAPI tier \u2014 names from infra/metrics-contract.md. Provisioned from deploy/observability; UI edits are not saved.",
+  "description": "PotLuck FastAPI tier — names from infra/metrics-contract.md. Provisioned from deploy/observability; UI edits are not saved.",
   "editable": false,
   "graphTooltip": 1,
   "timezone": "browser",
@@ -35,6 +35,34 @@
           }
         ],
         "description": "Only the kube-state-metrics panels use this. deploy/k8s/base/kustomization.yaml sets namespace: potluck."
+      },
+      {
+        "name": "window",
+        "label": "rate window",
+        "type": "custom",
+        "query": "1m,2m,5m",
+        "current": {
+          "text": "5m",
+          "value": "5m"
+        },
+        "options": [
+          {
+            "text": "1m",
+            "value": "1m",
+            "selected": false
+          },
+          {
+            "text": "2m",
+            "value": "2m",
+            "selected": false
+          },
+          {
+            "text": "5m",
+            "value": "5m",
+            "selected": true
+          }
+        ],
+        "description": "Range for every rate()/histogram_quantile(). 5m matches the recording rules and alerts. Use 1m while a load test steps through levels (#21), so one step is not smeared into the next; 1m is still 4x the 15s scrape interval."
       }
     ]
   },
@@ -77,7 +105,7 @@
             "type": "prometheus",
             "uid": "potluck-prometheus"
           },
-          "expr": "sum(rate(potluck_http_requests_total{route!=\"/api/metrics\"}[5m]))",
+          "expr": "sum(rate(potluck_http_requests_total{route!=\"/api/metrics\"}[$window]))",
           "legendFormat": "__auto",
           "refId": "A",
           "range": true,
@@ -87,7 +115,7 @@
       "fieldConfig": {
         "defaults": {
           "unit": "reqps",
-          "noValue": "\u2013",
+          "noValue": "–",
           "thresholds": {
             "mode": "absolute",
             "steps": [
@@ -126,7 +154,7 @@
         "type": "prometheus",
         "uid": "potluck-prometheus"
       },
-      "description": "Whole-tier p95 over 5m, interpolated within the contract's histogram buckets.",
+      "description": "Whole-tier p95 over $window, interpolated within the contract's histogram buckets.",
       "gridPos": {
         "h": 4,
         "w": 4,
@@ -139,7 +167,7 @@
             "type": "prometheus",
             "uid": "potluck-prometheus"
           },
-          "expr": "histogram_quantile(0.95, sum by (le) (rate(potluck_http_request_duration_seconds_bucket{route!=\"/api/metrics\"}[5m])))",
+          "expr": "histogram_quantile(0.95, sum by (le) (rate(potluck_http_request_duration_seconds_bucket{route!=\"/api/metrics\"}[$window])))",
           "legendFormat": "__auto",
           "refId": "A",
           "range": true,
@@ -149,7 +177,7 @@
       "fieldConfig": {
         "defaults": {
           "unit": "s",
-          "noValue": "\u2013",
+          "noValue": "–",
           "thresholds": {
             "mode": "absolute",
             "steps": [
@@ -195,7 +223,7 @@
         "type": "prometheus",
         "uid": "potluck-prometheus"
       },
-      "description": "Share of requests answered 5xx (5m). Blank when there is no traffic (0/0).",
+      "description": "Share of requests answered 5xx ($window). Blank when there is no traffic (0/0).",
       "gridPos": {
         "h": 4,
         "w": 4,
@@ -208,7 +236,7 @@
             "type": "prometheus",
             "uid": "potluck-prometheus"
           },
-          "expr": "sum(rate(potluck_http_requests_total{route!=\"/api/metrics\",status_class=\"5xx\"}[5m])) / sum(rate(potluck_http_requests_total{route!=\"/api/metrics\"}[5m]))",
+          "expr": "sum(rate(potluck_http_requests_total{route!=\"/api/metrics\",status_class=\"5xx\"}[$window])) / sum(rate(potluck_http_requests_total{route!=\"/api/metrics\"}[$window]))",
           "legendFormat": "__auto",
           "refId": "A",
           "range": true,
@@ -218,7 +246,7 @@
       "fieldConfig": {
         "defaults": {
           "unit": "percentunit",
-          "noValue": "\u2013",
+          "noValue": "–",
           "thresholds": {
             "mode": "absolute",
             "steps": [
@@ -264,7 +292,7 @@
         "type": "prometheus",
         "uid": "potluck-prometheus"
       },
-      "description": "Share of requests answered 4xx (5m). In a load test a 4xx spike usually means the test is wrong, not the service.",
+      "description": "Share of requests answered 4xx ($window). In a load test a 4xx spike usually means the test is wrong, not the service.",
       "gridPos": {
         "h": 4,
         "w": 4,
@@ -277,7 +305,7 @@
             "type": "prometheus",
             "uid": "potluck-prometheus"
           },
-          "expr": "sum(rate(potluck_http_requests_total{route!=\"/api/metrics\",status_class=\"4xx\"}[5m])) / sum(rate(potluck_http_requests_total{route!=\"/api/metrics\"}[5m]))",
+          "expr": "sum(rate(potluck_http_requests_total{route!=\"/api/metrics\",status_class=\"4xx\"}[$window])) / sum(rate(potluck_http_requests_total{route!=\"/api/metrics\"}[$window]))",
           "legendFormat": "__auto",
           "refId": "A",
           "range": true,
@@ -287,7 +315,7 @@
       "fieldConfig": {
         "defaults": {
           "unit": "percentunit",
-          "noValue": "\u2013",
+          "noValue": "–",
           "thresholds": {
             "mode": "absolute",
             "steps": [
@@ -352,7 +380,7 @@
       "fieldConfig": {
         "defaults": {
           "unit": "short",
-          "noValue": "\u2013",
+          "noValue": "–",
           "thresholds": {
             "mode": "absolute",
             "steps": [
@@ -390,7 +418,7 @@
         "type": "prometheus",
         "uid": "potluck-prometheus"
       },
-      "description": "kube_deployment_status_replicas for the api Deployment. Requires kube-state-metrics in the cluster (not installed by the #7 skeleton; see deploy/observability/README.md). Reads \"No data\" locally and until it is installed.",
+      "description": "kube_deployment_status_replicas for the api Deployment. Requires kube-state-metrics, which deploy/observability/k8s/kube-state-metrics.yaml installs. Reads \"No data\" under compose.yaml (no cluster).",
       "gridPos": {
         "h": 4,
         "w": 4,
@@ -413,7 +441,7 @@
       "fieldConfig": {
         "defaults": {
           "unit": "short",
-          "noValue": "\u2013",
+          "noValue": "–",
           "thresholds": {
             "mode": "absolute",
             "steps": [
@@ -458,13 +486,13 @@
     },
     {
       "type": "timeseries",
-      "title": "Requests / s \u2014 total",
+      "title": "Requests / s — total",
       "id": 9,
       "datasource": {
         "type": "prometheus",
         "uid": "potluck-prometheus"
       },
-      "description": "sum(rate(potluck_http_requests_total[5m])), /api/metrics excluded.",
+      "description": "sum(rate(potluck_http_requests_total[$window])), /api/metrics excluded.",
       "gridPos": {
         "h": 8,
         "w": 12,
@@ -477,7 +505,7 @@
             "type": "prometheus",
             "uid": "potluck-prometheus"
           },
-          "expr": "sum(rate(potluck_http_requests_total{route!=\"/api/metrics\"}[5m]))",
+          "expr": "sum(rate(potluck_http_requests_total{route!=\"/api/metrics\"}[$window]))",
           "legendFormat": "total",
           "refId": "A",
           "range": true,
@@ -520,7 +548,7 @@
     },
     {
       "type": "timeseries",
-      "title": "Requests / s \u2014 by route",
+      "title": "Requests / s — by route",
       "id": 10,
       "datasource": {
         "type": "prometheus",
@@ -539,7 +567,7 @@
             "type": "prometheus",
             "uid": "potluck-prometheus"
           },
-          "expr": "sum by (route) (rate(potluck_http_requests_total{route!=\"/api/metrics\"}[5m]))",
+          "expr": "sum by (route) (rate(potluck_http_requests_total{route!=\"/api/metrics\"}[$window]))",
           "legendFormat": "{{route}}",
           "refId": "A",
           "range": true,
@@ -601,7 +629,7 @@
         "type": "prometheus",
         "uid": "potluck-prometheus"
       },
-      "description": "Whole tier, 5m window. Wall time inside the middleware (routing, validation, handler, DB) \u2014 excludes container start, TLS and the Ingress hop.",
+      "description": "Whole tier, $window window. Wall time inside the middleware (routing, validation, handler, DB) — excludes container start, TLS and the Ingress hop.",
       "gridPos": {
         "h": 8,
         "w": 12,
@@ -614,7 +642,7 @@
             "type": "prometheus",
             "uid": "potluck-prometheus"
           },
-          "expr": "histogram_quantile(0.5, sum by (le) (rate(potluck_http_request_duration_seconds_bucket{route!=\"/api/metrics\"}[5m])))",
+          "expr": "histogram_quantile(0.5, sum by (le) (rate(potluck_http_request_duration_seconds_bucket{route!=\"/api/metrics\"}[$window])))",
           "legendFormat": "p50",
           "refId": "A",
           "range": true,
@@ -625,7 +653,7 @@
             "type": "prometheus",
             "uid": "potluck-prometheus"
           },
-          "expr": "histogram_quantile(0.95, sum by (le) (rate(potluck_http_request_duration_seconds_bucket{route!=\"/api/metrics\"}[5m])))",
+          "expr": "histogram_quantile(0.95, sum by (le) (rate(potluck_http_request_duration_seconds_bucket{route!=\"/api/metrics\"}[$window])))",
           "legendFormat": "p95",
           "refId": "B",
           "range": true,
@@ -636,7 +664,7 @@
             "type": "prometheus",
             "uid": "potluck-prometheus"
           },
-          "expr": "histogram_quantile(0.99, sum by (le) (rate(potluck_http_request_duration_seconds_bucket{route!=\"/api/metrics\"}[5m])))",
+          "expr": "histogram_quantile(0.99, sum by (le) (rate(potluck_http_request_duration_seconds_bucket{route!=\"/api/metrics\"}[$window])))",
           "legendFormat": "p99",
           "refId": "C",
           "range": true,
@@ -685,7 +713,7 @@
         "type": "prometheus",
         "uid": "potluck-prometheus"
       },
-      "description": "Per-route p95 over 5m.",
+      "description": "Per-route p95 over $window.",
       "gridPos": {
         "h": 8,
         "w": 12,
@@ -698,7 +726,7 @@
             "type": "prometheus",
             "uid": "potluck-prometheus"
           },
-          "expr": "histogram_quantile(0.95, sum by (le, route) (rate(potluck_http_request_duration_seconds_bucket{route!=\"/api/metrics\"}[5m])))",
+          "expr": "histogram_quantile(0.95, sum by (le, route) (rate(potluck_http_request_duration_seconds_bucket{route!=\"/api/metrics\"}[$window])))",
           "legendFormat": "{{route}}",
           "refId": "A",
           "range": true,
@@ -741,7 +769,7 @@
     },
     {
       "type": "table",
-      "title": "Top slow routes (p95, 5m)",
+      "title": "Top slow routes (p95, $window)",
       "id": 14,
       "datasource": {
         "type": "prometheus",
@@ -760,7 +788,7 @@
             "type": "prometheus",
             "uid": "potluck-prometheus"
           },
-          "expr": "topk(10, histogram_quantile(0.95, sum by (le, route) (rate(potluck_http_request_duration_seconds_bucket{route!=\"/api/metrics\"}[5m]))))",
+          "expr": "topk(10, histogram_quantile(0.95, sum by (le, route) (rate(potluck_http_request_duration_seconds_bucket{route!=\"/api/metrics\"}[$window]))))",
           "legendFormat": "__auto",
           "refId": "A",
           "range": false,
@@ -772,7 +800,7 @@
             "type": "prometheus",
             "uid": "potluck-prometheus"
           },
-          "expr": "histogram_quantile(0.99, sum by (le, route) (rate(potluck_http_request_duration_seconds_bucket{route!=\"/api/metrics\"}[5m])))",
+          "expr": "histogram_quantile(0.99, sum by (le, route) (rate(potluck_http_request_duration_seconds_bucket{route!=\"/api/metrics\"}[$window])))",
           "legendFormat": "__auto",
           "refId": "B",
           "range": false,
@@ -784,7 +812,7 @@
             "type": "prometheus",
             "uid": "potluck-prometheus"
           },
-          "expr": "sum by (route) (rate(potluck_http_requests_total{route!=\"/api/metrics\"}[5m]))",
+          "expr": "sum by (route) (rate(potluck_http_requests_total{route!=\"/api/metrics\"}[$window]))",
           "legendFormat": "__auto",
           "refId": "C",
           "range": false,
@@ -884,13 +912,13 @@
     },
     {
       "type": "timeseries",
-      "title": "Error rate \u2014 4xx / 5xx",
+      "title": "Error rate — 4xx / 5xx",
       "id": 16,
       "datasource": {
         "type": "prometheus",
         "uid": "potluck-prometheus"
       },
-      "description": "Share of requests by status class (5m). 5xx is the service; 4xx is usually the caller (auth, validation).",
+      "description": "Share of requests by status class ($window). 5xx is the service; 4xx is usually the caller (auth, validation).",
       "gridPos": {
         "h": 8,
         "w": 8,
@@ -903,7 +931,7 @@
             "type": "prometheus",
             "uid": "potluck-prometheus"
           },
-          "expr": "sum(rate(potluck_http_requests_total{route!=\"/api/metrics\",status_class=\"5xx\"}[5m])) / sum(rate(potluck_http_requests_total{route!=\"/api/metrics\"}[5m]))",
+          "expr": "sum(rate(potluck_http_requests_total{route!=\"/api/metrics\",status_class=\"5xx\"}[$window])) / sum(rate(potluck_http_requests_total{route!=\"/api/metrics\"}[$window]))",
           "legendFormat": "5xx",
           "refId": "A",
           "range": true,
@@ -914,7 +942,7 @@
             "type": "prometheus",
             "uid": "potluck-prometheus"
           },
-          "expr": "sum(rate(potluck_http_requests_total{route!=\"/api/metrics\",status_class=\"4xx\"}[5m])) / sum(rate(potluck_http_requests_total{route!=\"/api/metrics\"}[5m]))",
+          "expr": "sum(rate(potluck_http_requests_total{route!=\"/api/metrics\",status_class=\"4xx\"}[$window])) / sum(rate(potluck_http_requests_total{route!=\"/api/metrics\"}[$window]))",
           "legendFormat": "4xx",
           "refId": "B",
           "range": true,
@@ -988,7 +1016,7 @@
     },
     {
       "type": "timeseries",
-      "title": "Requests / s \u2014 by status class",
+      "title": "Requests / s — by status class",
       "id": 17,
       "datasource": {
         "type": "prometheus",
@@ -1007,7 +1035,7 @@
             "type": "prometheus",
             "uid": "potluck-prometheus"
           },
-          "expr": "sum by (status_class) (rate(potluck_http_requests_total{route!=\"/api/metrics\"}[5m]))",
+          "expr": "sum by (status_class) (rate(potluck_http_requests_total{route!=\"/api/metrics\"}[$window]))",
           "legendFormat": "{{status_class}}",
           "refId": "A",
           "range": true,
@@ -1050,7 +1078,7 @@
     },
     {
       "type": "timeseries",
-      "title": "Unhandled exceptions / s \u2014 by class",
+      "title": "Unhandled exceptions / s — by class",
       "id": 18,
       "datasource": {
         "type": "prometheus",
@@ -1069,7 +1097,7 @@
             "type": "prometheus",
             "uid": "potluck-prometheus"
           },
-          "expr": "sum by (exception) (rate(potluck_http_request_exceptions_total{route!=\"/api/metrics\"}[5m]))",
+          "expr": "sum by (exception) (rate(potluck_http_request_exceptions_total{route!=\"/api/metrics\"}[$window]))",
           "legendFormat": "{{exception}}",
           "refId": "A",
           "range": true,
@@ -1125,13 +1153,13 @@
     },
     {
       "type": "timeseries",
-      "title": "In-flight requests \u2014 by pod",
+      "title": "In-flight requests — by pod",
       "id": 20,
       "datasource": {
         "type": "prometheus",
         "uid": "potluck-prometheus"
       },
-      "description": "Work waiting on each pod. Rises when requests queue on the DB pool even while CPU stays flat (DESIGN.md \u00a76).",
+      "description": "Work waiting on each pod. Rises when requests queue on the DB pool even while CPU stays flat (DESIGN.md §6).",
       "gridPos": {
         "h": 8,
         "w": 8,
@@ -1187,7 +1215,7 @@
     },
     {
       "type": "timeseries",
-      "title": "CPU \u2014 by pod",
+      "title": "CPU — by pod",
       "id": 21,
       "datasource": {
         "type": "prometheus",
@@ -1206,7 +1234,7 @@
             "type": "prometheus",
             "uid": "potluck-prometheus"
           },
-          "expr": "sum by (pod) (rate(process_cpu_seconds_total{job=\"potluck-api\"}[5m]))",
+          "expr": "sum by (pod) (rate(process_cpu_seconds_total{job=\"potluck-api\"}[$window]))",
           "legendFormat": "{{pod}}",
           "refId": "A",
           "range": true,
@@ -1249,13 +1277,13 @@
     },
     {
       "type": "timeseries",
-      "title": "Resident memory \u2014 by pod",
+      "title": "Resident memory — by pod",
       "id": 22,
       "datasource": {
         "type": "prometheus",
         "uid": "potluck-prometheus"
       },
-      "description": "process_resident_memory_bytes. Linux only (see CPU panel). Use it to size resources.limits (DESIGN.md \u00a79).",
+      "description": "process_resident_memory_bytes. Linux only (see CPU panel). Use it to size resources.limits (DESIGN.md §9).",
       "gridPos": {
         "h": 8,
         "w": 8,
@@ -1311,7 +1339,7 @@
     },
     {
       "type": "row",
-      "title": "Kubernetes \u2014 requires kube-state-metrics",
+      "title": "Kubernetes — requires kube-state-metrics",
       "id": 23,
       "collapsed": false,
       "gridPos": {
@@ -1321,7 +1349,7 @@
         "y": 49
       },
       "panels": [],
-      "description": "Requires kube-state-metrics in the cluster (not installed by the #7 skeleton; see deploy/observability/README.md). Reads \"No data\" locally and until it is installed."
+      "description": "Requires kube-state-metrics, which deploy/observability/k8s/kube-state-metrics.yaml installs. Reads \"No data\" under compose.yaml (no cluster)."
     },
     {
       "type": "timeseries",
@@ -1331,7 +1359,7 @@
         "type": "prometheus",
         "uid": "potluck-prometheus"
       },
-      "description": "Deployment replicas (kube_deployment_status_replicas) vs available. Requires kube-state-metrics in the cluster (not installed by the #7 skeleton; see deploy/observability/README.md). Reads \"No data\" locally and until it is installed.",
+      "description": "Deployment replicas (kube_deployment_status_replicas) vs available. Requires kube-state-metrics, which deploy/observability/k8s/kube-state-metrics.yaml installs. Reads \"No data\" under compose.yaml (no cluster).",
       "gridPos": {
         "h": 8,
         "w": 12,
@@ -1398,13 +1426,13 @@
     },
     {
       "type": "timeseries",
-      "title": "HPA \u2014 current vs desired replicas",
+      "title": "HPA — current vs desired replicas",
       "id": 25,
       "datasource": {
         "type": "prometheus",
         "uid": "potluck-prometheus"
       },
-      "description": "The \"HPA scales up and back down\" view (#7 acceptance). Overlay with Requests / s to see the lag. Requires kube-state-metrics in the cluster (not installed by the #7 skeleton; see deploy/observability/README.md). Reads \"No data\" locally and until it is installed.",
+      "description": "The \"HPA scales up and back down\" view (#7 acceptance). Overlay with Requests / s to see the lag. Requires kube-state-metrics, which deploy/observability/k8s/kube-state-metrics.yaml installs. Reads \"No data\" under compose.yaml (no cluster).",
       "gridPos": {
         "h": 8,
         "w": 12,
@@ -1460,6 +1488,79 @@
       "fieldConfig": {
         "defaults": {
           "unit": "short",
+          "min": 0,
+          "noValue": "No data",
+          "custom": {
+            "drawStyle": "line",
+            "lineWidth": 2,
+            "fillOpacity": 10,
+            "showPoints": "never",
+            "spanNulls": false,
+            "stacking": {
+              "mode": "none",
+              "group": "A"
+            }
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "table",
+          "placement": "bottom",
+          "calcs": [
+            "lastNotNull",
+            "max"
+          ]
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      }
+    },
+    {
+      "type": "timeseries",
+      "title": "HPA — CPU utilisation vs target (% of request)",
+      "id": 26,
+      "datasource": {
+        "type": "prometheus",
+        "uid": "potluck-prometheus"
+      },
+      "description": "What the HPA actually acts on: average api CPU as a percentage of each pod's CPU request (100m), against the 70% target from deploy/k8s/base/hpa.yaml. Above 100% is normal: the api has no CPU limit. Requires kube-state-metrics.",
+      "gridPos": {
+        "h": 8,
+        "w": 12,
+        "x": 0,
+        "y": 58
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "potluck-prometheus"
+          },
+          "expr": "max(kube_horizontalpodautoscaler_status_target_metric{namespace=\"$namespace\",horizontalpodautoscaler=\"api\",metric_name=\"cpu\",metric_target_type=\"utilization\"})",
+          "legendFormat": "current",
+          "refId": "A",
+          "range": true,
+          "instant": false
+        },
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "potluck-prometheus"
+          },
+          "expr": "max(kube_horizontalpodautoscaler_spec_target_metric{namespace=\"$namespace\",horizontalpodautoscaler=\"api\",metric_name=\"cpu\",metric_target_type=\"utilization\"})",
+          "legendFormat": "target",
+          "refId": "B",
+          "range": true,
+          "instant": false
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "percent",
           "min": 0,
           "noValue": "No data",
           "custom": {

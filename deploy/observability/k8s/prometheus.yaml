@@ -1,0 +1,115 @@
+# Prometheus, scraping every api pod's /api/metrics with the bearer token from
+# the `potluck-api` Secret (the same key the api reads as METRICS_TOKEN).
+#
+# Storage is an emptyDir: this is a short-retention, rebuildable view for the
+# local cluster and the #21 load test, not a long-term metrics store. A pod
+# restart loses history (EXPLAINER.md, "What this is not").
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: prometheus
+  labels:
+    app.kubernetes.io/name: prometheus
+spec:
+  replicas: 1
+  strategy:
+    # Two Prometheus pods would scrape twice and fight over nothing useful;
+    # the old one goes before the new one starts.
+    type: Recreate
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: prometheus
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: prometheus
+    spec:
+      serviceAccountName: prometheus
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 65534
+        runAsGroup: 65534
+        fsGroup: 65534
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: prometheus
+          image: prom/prometheus:v3.5.0
+          args:
+            - --config.file=/etc/prometheus/prometheus.yml
+            - --storage.tsdb.path=/prometheus
+            # Enough for a load-test session and its write-up; small enough
+            # that an emptyDir never fills a laptop's disk.
+            - --storage.tsdb.retention.time=2d
+            - --web.enable-lifecycle
+          ports:
+            - name: http
+              containerPort: 9090
+          readinessProbe:
+            httpGet:
+              path: /-/ready
+              port: http
+            periodSeconds: 5
+          livenessProbe:
+            httpGet:
+              path: /-/healthy
+              port: http
+            periodSeconds: 15
+            failureThreshold: 4
+          resources:
+            requests:
+              cpu: 50m
+              memory: 192Mi
+            limits:
+              memory: 768Mi
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: ["ALL"]
+          volumeMounts:
+            # subPath, so the token directory below can sit next to them. The
+            # ConfigMap's generated name changes with its content, which rolls
+            # this Deployment, so subPath's lack of live updates never bites.
+            - name: config
+              mountPath: /etc/prometheus/prometheus.yml
+              subPath: prometheus.yml
+            - name: config
+              mountPath: /etc/prometheus/rules.yml
+              subPath: rules.yml
+            - name: metrics-token
+              mountPath: /etc/prometheus/secrets/potluck-metrics
+              readOnly: true
+            - name: data
+              mountPath: /prometheus
+      volumes:
+        - name: config
+          configMap:
+            name: prometheus-config
+        - name: metrics-token
+          secret:
+            secretName: potluck-api
+            # ONLY the metrics token: the same Secret also holds DATABASE_URL,
+            # which Prometheus has no business seeing.
+            items:
+              - key: METRICS_TOKEN
+                path: token
+            defaultMode: 0440
+        - name: data
+          emptyDir:
+            sizeLimit: 2Gi
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: prometheus
+  labels:
+    app.kubernetes.io/name: prometheus
+spec:
+  type: ClusterIP
+  selector:
+    app.kubernetes.io/name: prometheus
+  ports:
+    - name: http
+      port: 9090
+      targetPort: http

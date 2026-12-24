@@ -121,11 +121,28 @@ python3 -m json.tool grafana/dashboards/potluck-api.json > /dev/null
 is why the function mounts `secrets/metrics-token` at the path the configs
 name; any non-empty value passes the check.
 
+## Run it in the local cluster (#7)
+
+```sh
+kubectl apply -k deploy/k8s/overlays/local
+deploy/k8s/overlays/local/create-secrets.sh
+deploy/observability/k8s/create-secrets.sh      # Grafana admin password, random
+kubectl apply -k deploy/observability
+kubectl -n potluck port-forward svc/prometheus 19090:9090 &
+kubectl -n potluck port-forward svc/grafana 13001:3000 &
+kubectl -n potluck get secret potluck-grafana -o jsonpath='{.data.admin-password}' | base64 -d
+```
+
+`kustomization.yaml` wraps the same config files compose uses into
+ConfigMaps; `k8s/` holds the Prometheus, Grafana and kube-state-metrics
+manifests and a namespaced Role. EXPLAINER.md explains the choices and
+records the local proof (`local-proof/`).
+
 ## Mapping into Kubernetes (#7)
 
-`prometheus.yml` is written for the cluster, but the cluster does not exist
-yet — #7 has a skeleton (PR #30) and the real manifests are human-written.
-Every cluster-specific value is marked `PLACEHOLDER(#7)` in the files.
+The local cluster wiring above is done. This table is for moving to a
+managed stack (kube-prometheus-stack, a managed Prometheus) on a cloud
+cluster.
 
 | Piece here | In the cluster |
 |---|---|
@@ -135,23 +152,11 @@ Every cluster-specific value is marked `PLACEHOLDER(#7)` in the files.
 | `grafana/provisioning/**` | Two ConfigMaps mounted at `/etc/grafana/provisioning/{datasources,dashboards}`; set the datasource `url` to the in-cluster Prometheus Service. |
 | `grafana/dashboards/*.json` | A ConfigMap mounted at `/var/lib/grafana/dashboards/potluck` (or a kube-prometheus-stack sidecar ConfigMap labelled `grafana_dashboard: "1"`). |
 
-### What waits on #7
+### Still open
 
-1. **The cluster itself**, and the choice of monitoring stack (self-hosted
-   kube-prometheus-stack vs GKE Managed Prometheus vs Grafana Cloud —
-   DESIGN.md §11). That decides whether the scrape job stays as raw
-   `kubernetes_sd_configs` or becomes a `PodMonitor`.
-2. **The METRICS_TOKEN Secret** and its mounts into both pods.
-3. **kube-state-metrics** — the pod-count and HPA panels have no data without
-   it; its Service label is assumed to be `app.kubernetes.io/name=kube-state-metrics`.
-4. **The HPA policy** (DESIGN.md §6, open question 4). The HPA panel works for
-   any policy; if the policy scales on RPS, `potluck:http_requests:rate2m_by_pod`
-   is the series a prometheus-adapter rule would expose.
-5. **Optional Ingress deny for `/api/metrics`** (contract §Access) — the token
-   is the guard either way.
-6. **Live-data screenshots** for #20's acceptance criteria, from the cluster.
-
-The labels the SD job matches (`namespace: potluck`,
-`app.kubernetes.io/name: api`, container port `http`/8000, HPA and Deployment
-named `api`) are taken from the #7 skeleton on `origin/feat/7-k8s`; recheck
-them against the finished manifests.
+1. **A cloud cluster** and the choice of monitoring stack there (self-hosted
+   kube-prometheus-stack vs a managed Prometheus — DESIGN.md §11).
+2. **An HPA on a Prometheus signal** (`potluck:http_requests:rate2m_by_pod`
+   or in-flight requests) needs prometheus-adapter; the HPA still scales on CPU.
+3. **Optional Ingress deny for `/api/metrics`** (contract §Access).
+4. **Alertmanager** — alerts evaluate but notify nobody.

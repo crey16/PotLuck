@@ -1,9 +1,10 @@
 # Prometheus — IN-CLUSTER config for PotLuck (issue #20).
 #
 # Metric names come from infra/metrics-contract.md (#10) and nothing else.
-# The cluster this targets is #7, which is NOT built yet: everything marked
-# PLACEHOLDER(#7) depends on a decision recorded as open in
-# deploy/k8s/DESIGN.md and must be confirmed against the real manifests.
+# The cluster is #7 (deploy/k8s/). This file is mounted into the Prometheus
+# pod by deploy/observability/kustomization.yaml, which runs Prometheus in the
+# app's own `potluck` namespace (EXPLAINER.md says why). Every selector below
+# was checked against the live local cluster on 2026-12-23.
 #
 # For local use run prometheus.local.yml instead (compose.yaml does). The two
 # are separate files on purpose: a static host.docker.internal target in the
@@ -18,7 +19,7 @@ global:
   scrape_interval: 15s
   evaluation_interval: 15s
   external_labels:
-    cluster: potluck   # PLACEHOLDER(#7): the cluster's real name once it exists.
+    cluster: potluck   # one cluster per environment; overlays may relabel.
 
 rule_files:
   - /etc/prometheus/rules.yml
@@ -33,8 +34,8 @@ scrape_configs:
     scheme: http
     # /api/metrics is reachable through the Ingress, so the token is the
     # guard (contract §Access, DESIGN.md open question 8). The file is the
-    # same Secret the api pod reads as METRICS_TOKEN, mounted into the
-    # Prometheus pod. PLACEHOLDER(#7): Secret name/mount path.
+    # METRICS_TOKEN key of the `potluck-api` Secret — the very key the api pod
+    # reads as env — projected into the Prometheus pod (k8s/prometheus.yaml).
     authorization:
       type: Bearer
       credentials_file: /etc/prometheus/secrets/potluck-metrics/token
@@ -67,11 +68,9 @@ scrape_configs:
 
   # ------------------------------------------------- kube-state-metrics
   # Pod count and HPA current/desired replicas on the dashboard come from
-  # kube-state-metrics, which the #7 skeleton does NOT install.
-  # PLACEHOLDER(#7): install it (kube-prometheus-stack ships it, as do GKE
-  # Managed Prometheus and most managed offerings) and confirm the Service
-  # label below. If it is absent this job simply finds no targets and the
-  # "Kubernetes" row of the dashboard reads "No data".
+  # kube-state-metrics, which #7 does not install; k8s/kube-state-metrics.yaml
+  # does, in the same namespace. If it is absent this job simply finds no
+  # targets and the "Kubernetes" row of the dashboard reads "No data".
   - job_name: kube-state-metrics
     # Metrics already carry namespace/deployment/horizontalpodautoscaler
     # labels for the OBJECT they describe; honour them rather than
@@ -79,6 +78,9 @@ scrape_configs:
     honor_labels: true
     kubernetes_sd_configs:
       - role: endpoints
+        # Namespaced on purpose: Prometheus holds a Role, not a ClusterRole.
+        namespaces:
+          names: [potluck]
     relabel_configs:
       - source_labels: [__meta_kubernetes_service_label_app_kubernetes_io_name]
         regex: kube-state-metrics

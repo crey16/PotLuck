@@ -8,9 +8,9 @@ datasources:
     uid: potluck-prometheus
     type: prometheus
     access: proxy
-    # compose.yaml: the `prometheus` service. In the cluster this becomes the
-    # in-cluster Prometheus Service, e.g. http://prometheus.monitoring.svc:9090
-    # — PLACEHOLDER(#7): set when the monitoring stack is chosen (DESIGN.md §11).
+    # The same name resolves in both places: compose.yaml's `prometheus`
+    # service, and the in-cluster `prometheus` Service in the `potluck`
+    # namespace (k8s/prometheus.yaml), where Grafana runs too.
     url: http://prometheus:9090
     isDefault: true
     editable: false
