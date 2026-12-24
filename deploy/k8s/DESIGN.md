@@ -145,7 +145,7 @@ story. Either way, mount as env (`secretKeyRef`) or as files — see
 
 The database is **not** moved into the cluster. Two rules:
 
-1. **The free-tier production project (`hcwk-wizard`) must never receive
+1. **The free-tier production Supabase project must never receive
    load-test traffic** (#21). It pauses on inactivity (#1), it has the
    smallest connection limits, and it holds real users' data. The cloud
    overlay should point at a separate Supabase project (or a Pro project
