@@ -26,7 +26,9 @@ empty on purpose. See [Before real numbers](#before-real-numbers).
 | `lib/guard.js` | The target rule itself (pure; `node --test lib/guard.test.mjs`) |
 | `lib/auth.js` | Token pool, per-VU account assignment, setup-time auth probe |
 | `fixtures/build-play-fixture.mjs` | Builds `fixtures/play-hands.json` — server-valid decision paths |
-| `tokens/provision.mjs` | Creates test accounts / mints access tokens on a **test** project |
+| `tokens/provision.mjs` | Creates test accounts / mints access tokens on a **test** Supabase project |
+| `tokens/mint-local.mjs` | Local k3d only: stand-in issuer key, synthetic accounts in the throwaway DB, tokens |
+| `k8s/` | Local k3d only: load-test variant of `deploy/k8s/overlays/local` (stand-in JWKS issuer, no web tier) and `seed.sh` (schema + seed content into the throwaway Postgres) |
 | `results/report.mjs` | `--summary-export` JSON → markdown table + SVG plot |
 | `run.sh` | Runs a scenario, writes summary + metadata, renders the report |
 
@@ -142,7 +144,14 @@ interlock**, and `HEALTH_DB=1` queries whatever `DATABASE_URL` the API has.
 A laptop run measures the laptop (and the shared host), not the service. Use
 it to check the harness, never for the headline.
 
-### Against the cluster (#7)
+### Against the local k3d cluster (#7, #20)
+
+No Supabase at all: `k8s/` points the api at a stand-in JWKS issuer and
+`tokens/mint-local.mjs` signs tokens it will verify; `k8s/seed.sh` builds the
+schema in the throwaway in-cluster Postgres. Full run order in
+`EXPLAINER.md` ("How to re-run").
+
+### Against a cloud cluster (#7)
 
 Per `deploy/k8s/DESIGN.md`: route `/api` straight to the `api` Service
 (option A) and load **that** origin, so web's CPU and Next's proxy timeouts are

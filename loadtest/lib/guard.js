@@ -17,6 +17,10 @@
 //      deliberately pointed at a test project.
 //   3. Hosts listed in LOADTEST_EXTRA_FORBIDDEN_HOSTS (comma-separated) are
 //      refused unconditionally, for custom production domains added later.
+//   4. Any Supabase host (*.supabase.co, *.supabase.com, *.supabase.in) is
+//      refused unconditionally. The load test targets the API, never a
+//      database or auth service directly, and the only Supabase project this
+//      repo talks to is production.
 
 export const PRODUCTION_HOSTS = Object.freeze([
   "potluck-poker.vercel.app",
@@ -24,6 +28,8 @@ export const PRODUCTION_HOSTS = Object.freeze([
   // follows redirects.
   "hcwk-wizard.vercel.app",
 ]);
+
+export const SUPABASE_DOMAINS = Object.freeze(["supabase.co", "supabase.com", "supabase.in"]);
 
 export const OVERRIDE_ENV = "LOADTEST_ALLOW_VERCEL_HOST";
 export const EXTRA_FORBIDDEN_ENV = "LOADTEST_EXTRA_FORBIDDEN_HOSTS";
@@ -67,6 +73,18 @@ export function checkTarget(baseUrl, env = {}) {
         "it runs on the free-tier Supabase project that holds real users' data. " +
         "There is no override for this host. Point BASE_URL at local compose or " +
         "the cluster, backed by a separate Supabase project (loadtest/README.md).",
+    };
+  }
+
+  const supabase = SUPABASE_DOMAINS.find((domain) => host === domain || host.endsWith(`.${domain}`));
+  if (supabase) {
+    return {
+      ok: false,
+      host,
+      reason:
+        `${host} is a Supabase host. A load test targets the PotLuck API, never ` +
+        "Supabase directly, and this repo's Supabase project is production. " +
+        "There is no override for this host.",
     };
   }
 

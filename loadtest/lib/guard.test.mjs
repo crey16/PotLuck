@@ -53,3 +53,24 @@ test("extra forbidden hosts and non-URLs are refused", () => {
   assert.equal(checkTarget("", {}).ok, false);
   assert.equal(checkTarget("localhost:8000", {}).ok, false);
 });
+
+test("any Supabase host is refused, with no override", () => {
+  for (const url of [
+    "https://abcdefghijklmnop.supabase.co",
+    "https://abcdefghijklmnop.supabase.co/rest/v1/profiles",
+    "https://ABCDEF.SUPABASE.CO.",
+    "https://abcdefghijklmnop.pooler.supabase.com:6543",
+    "https://supabase.com",
+    "https://abcdefghijklmnop.supabase.in",
+  ]) {
+    const result = checkTarget(url, { [OVERRIDE_ENV]: "abcdefghijklmnop.supabase.co" });
+    assert.equal(result.ok, false, url);
+    assert.match(result.reason, /Supabase host/);
+  }
+  // Not a suffix match on the bare word.
+  assert.equal(checkTarget("http://notsupabase.co.example:8088", {}).ok, true);
+});
+
+test("the local cluster's Ingress is allowed", () => {
+  assert.equal(checkTarget("http://localhost:8088", {}).ok, true);
+});
