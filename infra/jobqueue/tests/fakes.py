@@ -103,3 +103,20 @@ class FakeSolver:
         if mode == "crash":
             raise SimulatedCrash(f"killed while solving {spec.flop}")
         raise ValueError(f"unknown FakeSolver mode {mode!r}")
+
+
+STUB_ROOT_EV = Path(__file__).with_name("stub_root_ev.py")
+
+
+def write_stub_binary(dir: Path) -> Path:
+    """An executable ``root-ev`` stand-in that runs stub_root_ev.py with this
+    interpreter (the real binary takes minutes and ~11 GB)."""
+    import os
+    import sys
+
+    dir.mkdir(parents=True, exist_ok=True)
+    binary = dir / "root-ev"
+    binary.write_text(f'#!/bin/sh\nexec "{sys.executable}" "{STUB_ROOT_EV}" "$@"\n')
+    binary.chmod(0o755)
+    assert os.access(binary, os.X_OK)
+    return binary
