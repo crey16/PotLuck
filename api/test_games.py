@@ -392,10 +392,13 @@ def world(db):
     )[0][0])
     for pid in (host_p, alice_p, bob_p):
         _sql(db, "insert into session_players (session_id, player_id) values (%s, %s)", (sid, pid))
-    return dict(
+    yield dict(
         owner=owner, admin=admin, alice=alice, lurker=lurker,
         sid=sid, host_p=host_p, alice_p=alice_p, bob_p=bob_p,
     )
+    # The settlement tests (#48) write transfers; other files share this
+    # database and count session_settlements globally, so leave none behind.
+    _sql(db, "delete from session_settlements where session_id = %s", (sid,))
 
 
 def _db_status(world, caller, player_id):
@@ -449,3 +452,256 @@ def test_db_owner_and_admin_can_enter_for_any_seated_player(db, world):
 def test_db_archived_claim_no_longer_authorizes(db, world):
     _sql(db, "update group_players set archived_at = now() where id = %s", (world["alice_p"],))
     assert _db_status(world, "alice", world["alice_p"]) == 403
+
+
+# ---------------------------------------------------------------------
+# Settlement authorization (#48): who may settle a night, and who may tick
+# a transfer paid or unpaid.
+#
+# Settling writes the night's transfer list and closes the ledger, so it
+# belongs to whoever runs the books: owners and admins. Marking a transfer
+# paid is a claim about money that changed hands between two people, so it
+# belongs to those two people — the payer and the payee, meaning whoever
+# has claimed that roster player — plus the managers who keep the books.
+# Before #48 any active member could do either. Non-members stay a 404.
+# ---------------------------------------------------------------------
+
+CAROL_P = "00000000-0000-0000-0000-0000000000c3"  # a third, unrelated player
+
+
+@pytest.mark.parametrize(
+    "role,expected",
+    [("owner", True), ("admin", True), ("member", False), (None, False)],
+)
+def test_may_settle(role, expected):
+    from api.games import may_settle
+
+    assert may_settle(role) is expected
+
+
+@pytest.mark.parametrize(
+    "role,claimed,frm,to,expected",
+    [
+        # Managers keep the books for every transfer, claim or no claim.
+        ("owner", None, ALICE_P, BOB_P, True),
+        ("admin", None, ALICE_P, BOB_P, True),
+        ("admin", CAROL_P, ALICE_P, BOB_P, True),
+        # A plain member is the payer or the payee...
+        ("member", ALICE_P, ALICE_P, BOB_P, True),
+        ("member", BOB_P, ALICE_P, BOB_P, True),
+        # ...in either case of UUID spelling.
+        ("member", ALICE_P.upper(), ALICE_P, BOB_P, True),
+        # ...or has nothing to do with this transfer.
+        ("member", CAROL_P, ALICE_P, BOB_P, False),
+        ("member", None, ALICE_P, BOB_P, False),
+        (None, ALICE_P, ALICE_P, BOB_P, False),
+    ],
+)
+def test_may_mark_paid(role, claimed, frm, to, expected):
+    from api.games import may_mark_paid
+
+    assert may_mark_paid(role, claimed, frm, to) is expected
+
+
+class _SettleCursor(_FakeCursor):
+    """Answers settle_session's and mark_settlement_paid's queries for one
+    caller. The live session's ledger is Alice in $60, Bob out $60, so the
+    one transfer is Alice → Bob; the stored settlement (id 7) is the same
+    transfer."""
+
+    def __init__(self, role, claimed):
+        super().__init__(role, claimed)
+        self.writes: list[str] = []
+        self._rows: list[tuple] = []
+
+    def execute(self, sql, params=()):
+        q = " ".join(sql.split()).lower()
+        if "from session_entries" in q:
+            self._rows = [(ALICE_P, "in", 6000), (BOB_P, "out", 6000)]
+        elif "from session_settlements" in q:
+            self._row = (SESSION, ALICE_P, BOB_P)
+        elif q.startswith(("insert into session_settlements", "update session_settlements", "update game_sessions")):
+            self.writes.append(q)
+        else:
+            super().execute(sql, params)
+
+    def fetchall(self):
+        return self._rows
+
+
+def _call_as(monkeypatch, role, claimed, call):
+    """(status, cursor) for `call(games_api)` made by CALLER."""
+    from contextlib import contextmanager
+
+    from fastapi import HTTPException
+
+    import api.games as games_api
+
+    cur = _SettleCursor(role, claimed)
+
+    @contextmanager
+    def connection():
+        yield _FakeConn(cur)
+
+    monkeypatch.setattr(games_api, "get_connection", connection)
+    try:
+        call(games_api)
+    except HTTPException as exc:
+        return exc.status_code, cur
+    return 200, cur
+
+
+def _settle(g):
+    return g.settle_session(SESSION, g.SettleIn(mode="fewest_transfers"), CALLER)
+
+
+def _mark(paid):
+    return lambda g: g.mark_settlement_paid(7, g.PaidIn(paid=paid), CALLER)
+
+
+@pytest.mark.parametrize("claimed", [None, ALICE_P])
+def test_plain_member_cannot_settle(monkeypatch, claimed):
+    # Even a member who is in the night (Alice, the payer) does not settle it.
+    status_code, cur = _call_as(monkeypatch, "member", claimed, _settle)
+    assert status_code == 403
+    assert cur.writes == []
+
+
+@pytest.mark.parametrize("role", ["owner", "admin"])
+def test_owner_and_admin_can_settle(monkeypatch, role):
+    status_code, cur = _call_as(monkeypatch, role, None, _settle)
+    assert status_code == 200
+    assert [w.split(" (")[0].split(" set")[0] for w in cur.writes] == [
+        "insert into session_settlements",
+        "update game_sessions",
+    ]
+
+
+def test_non_member_settle_is_a_404(monkeypatch):
+    status_code, cur = _call_as(monkeypatch, None, None, _settle)
+    assert status_code == 404
+    assert cur.writes == []
+
+
+@pytest.mark.parametrize("paid", [True, False])
+@pytest.mark.parametrize("claimed", [ALICE_P, BOB_P])
+def test_payer_and_payee_can_mark_paid_and_unpaid(monkeypatch, claimed, paid):
+    status_code, cur = _call_as(monkeypatch, "member", claimed, _mark(paid))
+    assert status_code == 200
+    assert len(cur.writes) == 1
+
+
+@pytest.mark.parametrize("role", ["owner", "admin"])
+def test_managers_can_mark_any_transfer_paid(monkeypatch, role):
+    status_code, cur = _call_as(monkeypatch, role, CAROL_P, _mark(True))
+    assert status_code == 200
+    assert len(cur.writes) == 1
+
+
+@pytest.mark.parametrize("paid", [True, False])
+@pytest.mark.parametrize("claimed", [CAROL_P, None])
+def test_unrelated_plain_member_cannot_mark_paid(monkeypatch, claimed, paid):
+    status_code, cur = _call_as(monkeypatch, "member", claimed, _mark(paid))
+    assert status_code == 403
+    assert cur.writes == []
+
+
+def test_non_member_mark_paid_is_a_404(monkeypatch):
+    status_code, cur = _call_as(monkeypatch, None, ALICE_P, _mark(True))
+    assert status_code == 404
+    assert cur.writes == []
+
+
+# The settlement rules against the real database (#48).
+
+def _db_call(call):
+    from fastapi import HTTPException
+
+    try:
+        call()
+    except HTTPException as exc:
+        return exc.status_code
+    return 200
+
+
+def _db_settle(world, caller):
+    from api.games import SettleIn, settle_session
+
+    return _db_call(lambda: settle_session(world["sid"], SettleIn(mode="fewest_transfers"), world[caller]))
+
+
+def _db_balanced_night(db, world):
+    """Alice buys in $60 and Bob cashes out $60: one transfer, Alice → Bob."""
+    for pid, direction, kind in ((world["alice_p"], "in", "buyin"), (world["bob_p"], "out", "cashout")):
+        _sql(
+            db,
+            """insert into session_entries
+                   (session_id, player_id, direction, kind, amount_cents, created_by)
+               values (%s, %s, %s, %s, 6000, %s)""",
+            (world["sid"], pid, direction, kind, world["owner"]),
+        )
+
+
+def _db_session_status(db, sid):
+    return _sql(db, "select status from game_sessions where id = %s", (sid,))[0][0]
+
+
+@needs_db
+def test_db_plain_member_cannot_settle(db, world):
+    _db_balanced_night(db, world)
+    assert _db_settle(world, "alice") == 403
+    assert _db_settle(world, "lurker") == 403
+    outsider = _user(db, "outsider")
+    world["outsider"] = outsider
+    assert _db_settle(world, "outsider") == 404
+    assert _db_session_status(db, world["sid"]) == "live"
+    assert _sql(db, "select count(*) from session_settlements where session_id = %s", (world["sid"],))[0][0] == 0
+
+
+@needs_db
+@pytest.mark.parametrize("caller", ["owner", "admin"])
+def test_db_owner_and_admin_can_settle(db, world, caller):
+    _db_balanced_night(db, world)
+    assert _db_settle(world, caller) == 200
+    assert _db_session_status(db, world["sid"]) == "settled"
+    assert _sql(
+        db,
+        """select from_player_id::text, to_player_id::text, amount_cents
+           from session_settlements where session_id = %s""",
+        (world["sid"],),
+    ) == [(world["alice_p"], world["bob_p"], 6000)]
+
+
+@needs_db
+def test_db_mark_paid_is_for_the_payer_the_payee_and_managers(db, world):
+    from api.games import PaidIn, mark_settlement_paid
+
+    _db_balanced_night(db, world)
+    assert _db_settle(world, "owner") == 200
+    [(settlement_id,)] = _sql(
+        db, "select id from session_settlements where session_id = %s", (world["sid"],)
+    )
+
+    def mark(caller, paid=True):
+        return _db_call(lambda: mark_settlement_paid(settlement_id, PaidIn(paid=paid), world[caller]))
+
+    def paid_at():
+        return _sql(db, "select paid_at from session_settlements where id = %s", (settlement_id,))[0][0]
+
+    world["outsider"] = _user(db, "outsider")
+    assert mark("outsider") == 404
+    # Lurker has claimed nobody: not party to Alice → Bob.
+    assert mark("lurker") == 403
+    assert paid_at() is None
+    # The payer marks it paid, and can take it back.
+    assert mark("alice") == 200 and paid_at() is not None
+    assert mark("alice", paid=False) == 200 and paid_at() is None
+    # Lurker claims Bob, the guest being paid: now they are the payee.
+    _sql(db, "update group_players set claimed_by_user_id = %s where id = %s", (world["lurker"], world["bob_p"]))
+    assert mark("lurker") == 200 and paid_at() is not None
+    # An archived claim no longer makes them the payee.
+    _sql(db, "update group_players set archived_at = now() where id = %s", (world["bob_p"],))
+    assert mark("lurker", paid=False) == 403 and paid_at() is not None
+    # Managers keep the books for every transfer.
+    assert mark("admin", paid=False) == 200 and paid_at() is None
+    assert mark("owner") == 200 and paid_at() is not None

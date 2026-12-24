@@ -4,6 +4,11 @@
 // tick payments off. Transfer math is server-side only (api/games.py) —
 // this component displays what the API returns and never recomputes it.
 //
+// Who may act (#48): only owners and admins settle; a transfer is ticked
+// paid or unpaid by its payer, its payee (whoever claimed that roster
+// player) or an owner/admin. api/games.py enforces both — this file only
+// hides the controls the API would refuse.
+//
 // Copy rule from docs/19: the netting mode is "Fewest payments", never
 // "minimum" — the greedy is near-minimal and the label must stay true.
 
@@ -60,6 +65,7 @@ export function SettlePanel({
   players,
   playerNames,
   openDisputes = 0,
+  canSettle,
   onSettled,
 }: {
   sessionId: string;
@@ -73,6 +79,9 @@ export function SettlePanel({
   /** Open ledger disputes on this night. A warning, never a block: settling
    * with disputes open is allowed by design (#12, api/games_disputes.py). */
   openDisputes?: number;
+  /** Owner or admin. Plain members see where the night stands, not the
+   * settle controls (#48). */
+  canSettle: boolean;
   onSettled: () => Promise<void>;
 }) {
   const [mode, setMode] = useState<SettlementMode>("banker");
@@ -124,112 +133,120 @@ export function SettlePanel({
           <UnbalancedBanner balanceCents={balanceCents} />
         )
       ) : null}
-      <div style={{ display: "flex", gap: 2 }}>
-        <button
-          className={`btn btn-caps ${mode === "banker" ? "btn-primary" : "btn-secondary"}`}
-          aria-pressed={mode === "banker"}
-          style={{ flex: 1 }}
-          onClick={() => {
-            setMode("banker");
-            setPreview(null);
-          }}
-        >
-          Banker
-        </button>
-        <button
-          className={`btn btn-caps ${mode === "fewest_transfers" ? "btn-primary" : "btn-secondary"}`}
-          aria-pressed={mode === "fewest_transfers"}
-          style={{ flex: 1 }}
-          onClick={() => {
-            setMode("fewest_transfers");
-            setPreview(null);
-          }}
-        >
-          Fewest payments
-        </button>
-      </div>
-      {mode === "banker" ? (
-        <div style={{ display: "flex", flexWrap: "wrap", gap: "var(--space-2)" }}>
-          {players.map((pid) => (
+      {canSettle ? (
+        <>
+          <div style={{ display: "flex", gap: 2 }}>
             <button
-              key={pid}
-              className={`btn ${banker === pid ? "btn-primary" : "btn-secondary"}`}
-              aria-pressed={banker === pid}
-              style={{ padding: "6px 12px" }}
+              className={`btn btn-caps ${mode === "banker" ? "btn-primary" : "btn-secondary"}`}
+              aria-pressed={mode === "banker"}
+              style={{ flex: 1 }}
               onClick={() => {
-                setBanker(pid);
+                setMode("banker");
                 setPreview(null);
               }}
             >
-              {playerNames.get(pid) ?? "?"}
+              Banker
             </button>
-          ))}
-          {banker === null ? (
-            <span className="text-dim" style={{ fontSize: 13, alignSelf: "center" }}>
-              Pick the banker to settle — everyone pays, or is paid by, them.
-            </span>
+            <button
+              className={`btn btn-caps ${mode === "fewest_transfers" ? "btn-primary" : "btn-secondary"}`}
+              aria-pressed={mode === "fewest_transfers"}
+              style={{ flex: 1 }}
+              onClick={() => {
+                setMode("fewest_transfers");
+                setPreview(null);
+              }}
+            >
+              Fewest payments
+            </button>
+          </div>
+          {mode === "banker" ? (
+            <div style={{ display: "flex", flexWrap: "wrap", gap: "var(--space-2)" }}>
+              {players.map((pid) => (
+                <button
+                  key={pid}
+                  className={`btn ${banker === pid ? "btn-primary" : "btn-secondary"}`}
+                  aria-pressed={banker === pid}
+                  style={{ padding: "6px 12px" }}
+                  onClick={() => {
+                    setBanker(pid);
+                    setPreview(null);
+                  }}
+                >
+                  {playerNames.get(pid) ?? "?"}
+                </button>
+              ))}
+              {banker === null ? (
+                <span className="text-dim" style={{ fontSize: 13, alignSelf: "center" }}>
+                  Pick the banker to settle — everyone pays, or is paid by, them.
+                </span>
+              ) : null}
+            </div>
+          ) : (
+            <p className="text-dim" style={{ margin: 0, fontSize: 13 }}>
+              The fewest payments that square everyone with everyone.
+            </p>
+          )}
+
+          {preview ? (
+            <div style={{ display: "grid", gap: 6 }}>
+              {preview.transfers.length === 0 ? (
+                <p className="text-dim" style={{ margin: 0 }}>Everyone is exactly even. No payments needed.</p>
+              ) : (
+                preview.transfers.map((t, i) => (
+                  <div key={i} style={{ display: "flex", justifyContent: "space-between", gap: "var(--space-2)" }}>
+                    <span>
+                      {playerNames.get(t.from_player_id) ?? "?"} →{" "}
+                      {playerNames.get(t.to_player_id) ?? "?"}
+                    </span>
+                    <span style={{ fontVariantNumeric: "tabular-nums" }}>
+                      {formatCents(t.amount_cents)}
+                    </span>
+                  </div>
+                ))
+              )}
+            </div>
           ) : null}
-        </div>
+
+          {openDisputes > 0 ? (
+            <p
+              role="status"
+              style={{
+                margin: 0,
+                fontSize: 13,
+                padding: "var(--space-2) var(--space-3)",
+                borderLeft: "3px solid var(--warn)",
+                background: "var(--warn-fill)",
+              }}
+            >
+              <strong>
+                {openDisputes} open dispute{openDisputes === 1 ? "" : "s"}
+              </strong>{" "}
+              on this ledger. You can still settle — disputed amounts are settled
+              as recorded, so rule on them first if one changes an amount.
+            </p>
+          ) : null}
+
+          {error ? <p style={{ margin: 0, color: "var(--crit)" }}>{error}</p> : null}
+
+          <div style={{ display: "flex", gap: "var(--space-2)" }}>
+            <button className="btn btn-ghost" disabled={!ready || busy} onClick={() => void onPreview()}>
+              Preview
+            </button>
+            <button
+              className="btn btn-primary"
+              style={{ flex: 1 }}
+              disabled={!ready || !balanced || busy}
+              onClick={() => void onSettle()}
+            >
+              Settle the night
+            </button>
+          </div>
+        </>
       ) : (
         <p className="text-dim" style={{ margin: 0, fontSize: 13 }}>
-          The fewest payments that square everyone with everyone.
+          Only the owner or an admin can settle the night.
         </p>
       )}
-
-      {preview ? (
-        <div style={{ display: "grid", gap: 6 }}>
-          {preview.transfers.length === 0 ? (
-            <p className="text-dim" style={{ margin: 0 }}>Everyone is exactly even. No payments needed.</p>
-          ) : (
-            preview.transfers.map((t, i) => (
-              <div key={i} style={{ display: "flex", justifyContent: "space-between", gap: "var(--space-2)" }}>
-                <span>
-                  {playerNames.get(t.from_player_id) ?? "?"} →{" "}
-                  {playerNames.get(t.to_player_id) ?? "?"}
-                </span>
-                <span style={{ fontVariantNumeric: "tabular-nums" }}>
-                  {formatCents(t.amount_cents)}
-                </span>
-              </div>
-            ))
-          )}
-        </div>
-      ) : null}
-
-      {openDisputes > 0 ? (
-        <p
-          role="status"
-          style={{
-            margin: 0,
-            fontSize: 13,
-            padding: "var(--space-2) var(--space-3)",
-            borderLeft: "3px solid var(--warn)",
-            background: "var(--warn-fill)",
-          }}
-        >
-          <strong>
-            {openDisputes} open dispute{openDisputes === 1 ? "" : "s"}
-          </strong>{" "}
-          on this ledger. You can still settle — disputed amounts are settled
-          as recorded, so rule on them first if one changes an amount.
-        </p>
-      ) : null}
-
-      {error ? <p style={{ margin: 0, color: "var(--crit)" }}>{error}</p> : null}
-
-      <div style={{ display: "flex", gap: "var(--space-2)" }}>
-        <button className="btn btn-ghost" disabled={!ready || busy} onClick={() => void onPreview()}>
-          Preview
-        </button>
-        <button
-          className="btn btn-primary"
-          style={{ flex: 1 }}
-          disabled={!ready || !balanced || busy}
-          onClick={() => void onSettle()}
-        >
-          Settle the night
-        </button>
-      </div>
     </div>
   );
 }
@@ -238,12 +255,19 @@ export function SettlementList({
   settlements,
   playerNames,
   canReopen,
+  canManage,
+  myPlayerId,
   sessionId,
   onChanged,
 }: {
   settlements: SettlementRecord[];
   playerNames: Map<string, string>;
   canReopen: boolean;
+  /** Owner or admin: may tick any transfer. */
+  canManage: boolean;
+  /** The viewer's claimed roster player: they may tick transfers they pay
+   * or receive. */
+  myPlayerId: string | null;
   sessionId: string;
   onChanged: () => Promise<void>;
 }) {
@@ -281,10 +305,19 @@ export function SettlementList({
       ) : (
         settlements.map((s) => {
           const paid = s.paid_at !== null;
+          const mayMark =
+            canManage ||
+            (myPlayerId !== null &&
+              (s.from_player_id === myPlayerId || s.to_player_id === myPlayerId));
           return (
             <button
               key={s.id}
-              disabled={busyId === s.id}
+              disabled={!mayMark || busyId === s.id}
+              title={
+                mayMark
+                  ? undefined
+                  : "Only the payer, the payee or an admin can mark this paid."
+              }
               onClick={() => void togglePaid(s)}
               style={{
                 display: "flex",
@@ -296,7 +329,7 @@ export function SettlementList({
                 borderBottom: "1px solid var(--color-divider)",
                 font: "inherit",
                 color: "inherit",
-                cursor: "pointer",
+                cursor: mayMark ? "pointer" : "default",
                 textAlign: "left",
                 opacity: paid ? 0.6 : 1,
               }}

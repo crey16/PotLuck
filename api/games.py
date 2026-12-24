@@ -69,6 +69,32 @@ def may_enter_for(
     )
 
 
+def may_settle(role: str | None) -> bool:
+    """Who may settle a live night (#48). Settling writes the transfer list
+    and closes the ledger, so it belongs to whoever keeps the books: owners
+    and admins. The read-only settle-preview stays open to every member."""
+    return can_manage(role)
+
+
+def may_mark_paid(
+    role: str | None,
+    claimed_player_id: str | None,
+    from_player_id: str,
+    to_player_id: str,
+) -> bool:
+    """Who may tick a stored transfer paid or unpaid (#48): the payer or the
+    payee — whoever has claimed that roster player, the same live claim
+    may_enter_for uses — or an owner/admin. Nobody else in the group."""
+    if role is None:
+        return False
+    if can_manage(role):
+        return True
+    if claimed_player_id is None:
+        return False
+    claimed = claimed_player_id.lower()
+    return claimed in (from_player_id.lower(), to_player_id.lower())
+
+
 def title_case_name(name: str) -> str:
     """The sheet's ALL-CAPS names, display-cased. Pure formatting — it must
     never be used to match or merge players (SAHIL and SAHIR are one letter
@@ -249,6 +275,20 @@ def _session_for_member(cur: Any, session_id: str, user_id: str) -> tuple:
     if role is None:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "session not found")
     return group_id, session_status, currency, role
+
+
+def _claimed_player_id(cur: Any, group_id: str, user_id: str) -> str | None:
+    """The caller's live (non-archived) claimed roster player, if any."""
+    cur.execute(
+        """
+        select id::text from group_players
+        where group_id = %s and claimed_by_user_id = %s
+          and archived_at is null
+        """,
+        (group_id, user_id),
+    )
+    row = cur.fetchone()
+    return row[0] if row else None
 
 
 def _add_roster_player_for_user(
@@ -473,6 +513,8 @@ def leave_group(
 def add_guest_player(
     group_id: str, body: PlayerCreateIn, user_id: str = Depends(current_user_id)
 ) -> dict[str, Any]:
+    # Open to any active member on purpose: adding a guest happens at the
+    # table, mid-game. Deliberate pending the #48 review.
     name = title_case_name(body.display_name)
     if not name:
         raise HTTPException(status.HTTP_422_UNPROCESSABLE_ENTITY, "empty name")
@@ -563,6 +605,8 @@ def claim_player(
 def create_session(
     group_id: str, body: SessionCreateIn, user_id: str = Depends(current_user_id)
 ) -> dict[str, Any]:
+    # Open to any active member on purpose: whoever is at the table starts
+    # the night. Deliberate pending the #48 review.
     with get_connection() as conn:
         try:
             with conn.cursor() as cur:
@@ -626,6 +670,8 @@ def create_session(
 def add_session_player(
     session_id: str, body: SessionPlayerIn, user_id: str = Depends(current_user_id)
 ) -> dict[str, Any]:
+    # Open to any active member on purpose: seating a late arrival happens
+    # at the table. Deliberate pending the #48 review.
     with get_connection() as conn:
         try:
             with conn.cursor() as cur:
@@ -680,18 +726,10 @@ def add_entry(
                     raise HTTPException(
                         status.HTTP_409_CONFLICT, "session is not live"
                     )
-                claimed_player_id = None
-                if not can_manage(role):
-                    cur.execute(
-                        """
-                        select id::text from group_players
-                        where group_id = %s and claimed_by_user_id = %s
-                          and archived_at is null
-                        """,
-                        (group_id, user_id),
-                    )
-                    row = cur.fetchone()
-                    claimed_player_id = row[0] if row else None
+                claimed_player_id = (
+                    None if can_manage(role)
+                    else _claimed_player_id(cur, group_id, user_id)
+                )
                 if not may_enter_for(role, claimed_player_id, body.player_id):
                     raise HTTPException(
                         status.HTTP_403_FORBIDDEN,
@@ -834,6 +872,8 @@ def settle_preview(
 ) -> dict[str, Any]:
     with get_connection() as conn:
         with conn.cursor() as cur:
+            # Read-only and writes nothing, so every member may preview;
+            # only settle_session itself is for managers (#48).
             _session_for_member(cur, session_id, user_id)
             nets, balance, transfers = _proposed_transfers(
                 cur, session_id, mode, banker_player_id
@@ -849,12 +889,17 @@ def settle_session(
     with get_connection() as conn:
         try:
             with conn.cursor() as cur:
-                _, session_status, _, _ = _session_for_member(
+                _, session_status, _, role = _session_for_member(
                     cur, session_id, user_id
                 )
                 if session_status != "live":
                     raise HTTPException(
                         status.HTTP_409_CONFLICT, "session is not live"
+                    )
+                if not may_settle(role):
+                    raise HTTPException(
+                        status.HTTP_403_FORBIDDEN,
+                        "only owners and admins can settle a session",
                     )
                 entries = _fetch_live_entries(cur, session_id)
                 balance = ledger_balance(entries)
@@ -910,7 +955,10 @@ def mark_settlement_paid(
         try:
             with conn.cursor() as cur:
                 cur.execute(
-                    "select session_id from session_settlements where id = %s",
+                    """
+                    select session_id, from_player_id::text, to_player_id::text
+                    from session_settlements where id = %s
+                    """,
                     (settlement_id,),
                 )
                 row = cur.fetchone()
@@ -918,7 +966,22 @@ def mark_settlement_paid(
                     raise HTTPException(
                         status.HTTP_404_NOT_FOUND, "settlement not found"
                     )
-                _session_for_member(cur, str(row[0]), user_id)
+                session_id, from_player_id, to_player_id = str(row[0]), row[1], row[2]
+                group_id, _, _, role = _session_for_member(
+                    cur, session_id, user_id
+                )
+                claimed_player_id = (
+                    None if can_manage(role)
+                    else _claimed_player_id(cur, group_id, user_id)
+                )
+                if not may_mark_paid(
+                    role, claimed_player_id, from_player_id, to_player_id
+                ):
+                    raise HTTPException(
+                        status.HTTP_403_FORBIDDEN,
+                        "only the payer, the payee or a group admin can "
+                        "mark this payment",
+                    )
                 cur.execute(
                     """
                     update session_settlements
