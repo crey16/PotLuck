@@ -2,9 +2,10 @@
 
 One job = one ``root-ev`` solve of one (subgame, flop) pair. See DESIGN.md.
 
-This package is SCAFFOLDING. Types and protocols are real; every behaviour
-body raises ``NotImplementedError("TODO(human): ...")``. The implementation
-is human-written by design (the issue is labelled ``human-written``).
+Built with AI coding agents (see EXPLAINER.md). Backends: ``InMemoryQueue``
+(reference, single process) and ``PostgresQueue`` in ``postgres.py``
+(production, imported lazily so this package needs no database driver).
+CLI: ``python -m infra.jobqueue --help``.
 """
 
 from infra.jobqueue.spec import JobSpec, idempotency_key
