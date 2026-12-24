@@ -1,0 +1,120 @@
+# Next.js standalone server (docker/web.Dockerfile).
+#
+# The image bakes NEXT_PUBLIC_* and API_ORIGIN at BUILD time. API_ORIGIN
+# defaults to http://api:8000, which resolves to the `api` Service in this
+# namespace — but with the Ingress routing /api straight to api (DESIGN.md
+# §3) browser /api traffic never reaches this pod, so that rewrite is only a
+# fallback for `kubectl port-forward svc/web`.
+#
+# Every number below is explained in deploy/k8s/EXPLAINER.md.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: web
+  labels:
+    app.kubernetes.io/name: web
+    app.kubernetes.io/component: frontend
+spec:
+  # No `replicas`: the HPA owns the count.
+  revisionHistoryLimit: 5
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: web
+  strategy:
+    type: RollingUpdate
+    rollingUpdate:
+      maxSurge: 1
+      maxUnavailable: 0
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: web
+        app.kubernetes.io/component: frontend
+    spec:
+      automountServiceAccountToken: false
+      # preStop (5s) + the longest server render, with margin.
+      terminationGracePeriodSeconds: 30
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 1000   # the base image's `node` user
+        runAsGroup: 1000
+        # Makes the emptyDir volumes below writable by uid/gid 1000.
+        fsGroup: 1000
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: web
+          image: potluck-web   # rewritten by each overlay's `images:`
+          ports:
+            - name: http
+              containerPort: 3000
+          envFrom:
+            - configMapRef:
+                name: potluck-public
+          env:
+            # Optional, server-only: turns on the shared content cache
+            # (lib/supabase/contentClient.ts). It bypasses RLS, so it lives in
+            # its own Secret that only this Deployment reads, and `optional`
+            # means the pod still starts when that Secret does not exist.
+            # Never a build arg, never NEXT_PUBLIC_*.
+            - name: SUPABASE_SERVICE_ROLE_KEY
+              valueFrom:
+                secretKeyRef:
+                  name: potluck-web
+                  key: SUPABASE_SERVICE_ROLE_KEY
+                  optional: true
+          # /offline is a static, public page (lib/supabase/authRules.ts),
+          # so it answers without a session and without touching Supabase.
+          # `/` would 307 to /login, which probes treat as success but
+          # proves less.
+          startupProbe:
+            httpGet:
+              path: /offline
+              port: http
+            periodSeconds: 2
+            timeoutSeconds: 2
+            failureThreshold: 30
+          readinessProbe:
+            httpGet:
+              path: /offline
+              port: http
+            periodSeconds: 5
+            timeoutSeconds: 2
+            failureThreshold: 2
+          livenessProbe:
+            httpGet:
+              path: /offline
+              port: http
+            periodSeconds: 10
+            timeoutSeconds: 3
+            failureThreshold: 3
+          resources:
+            requests:
+              cpu: 100m
+              memory: 128Mi
+            limits:
+              # Memory only; no CPU limit (throttling — see api-deployment).
+              memory: 512Mi
+          lifecycle:
+            preStop:
+              sleep:
+                seconds: 5
+          securityContext:
+            allowPrivilegeEscalation: false
+            # The image is read-only at runtime except for Next's cache
+            # (ISR + image optimisation), which gets its own emptyDir.
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: ["ALL"]
+          volumeMounts:
+            - name: next-cache
+              mountPath: /app/.next/cache
+            - name: tmp
+              mountPath: /tmp
+      volumes:
+        - name: next-cache
+          emptyDir:
+            sizeLimit: 256Mi
+        - name: tmp
+          emptyDir:
+            sizeLimit: 64Mi
