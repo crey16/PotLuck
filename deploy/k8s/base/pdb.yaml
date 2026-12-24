@@ -1,0 +1,31 @@
+# PodDisruptionBudgets: a voluntary disruption (node upgrade, drain,
+# autoscaler consolidation) may evict at most one pod of each Deployment at a
+# time. `maxUnavailable: 1` rather than `minAvailable: <count>`, because a
+# budget equal to the replica count blocks every node drain forever.
+#
+# With the base HPA floor of 2 this keeps at least one pod serving through a
+# drain. In the local overlay (floor 1) it still allows the drain — it just
+# cannot keep a single pod up, which is the honest trade on a laptop.
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: api
+  labels:
+    app.kubernetes.io/name: api
+spec:
+  maxUnavailable: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: api
+---
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: web
+  labels:
+    app.kubernetes.io/name: web
+spec:
+  maxUnavailable: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: web

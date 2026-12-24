@@ -1,0 +1,64 @@
+# Cloud cluster — any conformant Kubernetes (GKE, DOKS, EKS, AKS...) with
+# Traefik installed as the Ingress controller and cert-manager issuing TLS.
+# It has NOT been applied to any cloud cluster: no account exists yet
+# (EXPLAINER.md "What is not done"). It renders and validates in CI.
+#
+#   kubectl kustomize deploy/k8s/overlays/cloud
+#
+# Before the first apply, replace every REPLACE-ME:
+#   - the image tags: the git SHA the images were built and pushed from;
+#   - the host: the public DNS name pointed at Traefik's load balancer;
+#   - the Supabase project: a NON-production project (DESIGN.md §5). The web
+#     image's NEXT_PUBLIC_* build args must be these same values.
+# and create the Secrets out of band (EXPLAINER.md "Secrets").
+#
+# Images must be IMMUTABLE references: a git-SHA tag or a digest. Never
+# `latest` — a rollout must be reproducible and a rollback must mean
+# something. CI rejects untagged and :latest images.
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+
+resources:
+  - ../../base
+
+images:
+  # GitHub Container Registry: free for a public repo and next to the code.
+  # Pushing images is a future workflow, outside #7's paths.
+  - name: potluck-web
+    newName: ghcr.io/crey16/potluck-web
+    newTag: REPLACE-ME-git-sha
+  - name: potluck-api
+    newName: ghcr.io/crey16/potluck-api
+    newTag: REPLACE-ME-git-sha
+
+configMapGenerator:
+  - name: potluck-public
+    behavior: merge
+    literals:
+      - NEXT_PUBLIC_SUPABASE_URL=https://REPLACE-ME.supabase.co
+      - NEXT_PUBLIC_SUPABASE_ANON_KEY=REPLACE-ME
+      - NEXT_PUBLIC_SITE_URL=https://potluck.REPLACE-ME.example
+      - PERF_LOG=0
+
+patches:
+  # Public host + TLS. cert-manager watches the annotation and writes the
+  # certificate into the `potluck-tls` Secret; Traefik serves it. The
+  # ClusterIssuer is cluster setup, not part of this repo.
+  - target:
+      kind: Ingress
+      name: potluck
+    patch: |-
+      - op: add
+        path: /metadata/annotations
+        value:
+          cert-manager.io/cluster-issuer: letsencrypt
+          traefik.ingress.kubernetes.io/router.entrypoints: websecure
+          traefik.ingress.kubernetes.io/router.tls: "true"
+      - op: add
+        path: /spec/tls
+        value:
+          - hosts: ["potluck.REPLACE-ME.example"]
+            secretName: potluck-tls
+      - op: add
+        path: /spec/rules/0/host
+        value: potluck.REPLACE-ME.example

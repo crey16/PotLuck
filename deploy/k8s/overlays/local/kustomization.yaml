@@ -1,0 +1,88 @@
+# Local cluster: k3d (k3s in Docker), which ships Traefik as its Ingress
+# controller and metrics-server for the HPA, so nothing else is installed.
+# The full walkthrough, with the output it produced, is in
+# deploy/k8s/EXPLAINER.md ("The local proof"). In short:
+#
+#   docker build -f docker/api.Dockerfile -t potluck-api:k8s-local .
+#   docker build -f docker/web.Dockerfile -t potluck-web:k8s-local \
+#     --build-arg NEXT_PUBLIC_SUPABASE_URL=https://placeholder.supabase.invalid \
+#     --build-arg NEXT_PUBLIC_SUPABASE_ANON_KEY=placeholder-anon-key \
+#     --build-arg NEXT_PUBLIC_SITE_URL=http://localhost:8088 .
+#   k3d cluster create potluck --image rancher/k3s:v1.35.5-k3s1 -p "8088:80@loadbalancer"
+#   # docker save --platform: Docker's containerd image store adds attestation
+#   # manifests that a plain `k3d image import <image>` silently fails on.
+#   docker save --platform linux/arm64 potluck-api:k8s-local -o api.tar
+#   docker save --platform linux/arm64 potluck-web:k8s-local -o web.tar
+#   k3d image import api.tar web.tar -c potluck
+#   kubectl apply -k deploy/k8s/overlays/local     # namespace, config, workloads
+#   deploy/k8s/overlays/local/create-secrets.sh    # random throwaway secrets
+#   curl http://localhost:8088/api/health
+#
+# The `k8s-local` tag is deliberately not compose's `:local`: those images
+# may have been built with a real Supabase project baked in, and this overlay
+# must never be pointed at production. Every NEXT_PUBLIC_* value here is a
+# placeholder on the reserved `.invalid` domain, which can never resolve.
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+
+# Set again here because the base's `namespace:` only covers the base's own
+# resources; without it postgres.yaml would land in `default`.
+namespace: potluck
+
+resources:
+  - ../../base
+  - postgres.yaml
+
+images:
+  # Built locally and imported into the cluster, so never pulled: an explicit
+  # non-latest tag means the default imagePullPolicy is IfNotPresent.
+  - name: potluck-web
+    newName: potluck-web
+    newTag: k8s-local
+  - name: potluck-api
+    newName: potluck-api
+    newTag: k8s-local
+
+configMapGenerator:
+  - name: potluck-public
+    behavior: merge
+    literals:
+      # Placeholders that MUST match the web image's build args above. With
+      # no real Supabase project, sign-in cannot work locally; every public
+      # page, the API's DB-free routes and the throwaway DB check do.
+      - NEXT_PUBLIC_SUPABASE_URL=https://placeholder.supabase.invalid
+      - NEXT_PUBLIC_SUPABASE_ANON_KEY=placeholder-anon-key
+      - NEXT_PUBLIC_SITE_URL=http://localhost:8088
+      - PERF_LOG=1
+
+patches:
+  # A laptop runs one of each at rest, can show a scale-up to 4, and scales
+  # back down after 60s instead of 5 minutes so the whole cycle fits in a
+  # short demo. Everything else (70% CPU target, scale-up policy) is the
+  # base's production policy, unchanged.
+  - target:
+      kind: HorizontalPodAutoscaler
+      name: api
+    patch: |-
+      - op: replace
+        path: /spec/minReplicas
+        value: 1
+      - op: replace
+        path: /spec/maxReplicas
+        value: 4
+      - op: replace
+        path: /spec/behavior/scaleDown/stabilizationWindowSeconds
+        value: 60
+  - target:
+      kind: HorizontalPodAutoscaler
+      name: web
+    patch: |-
+      - op: replace
+        path: /spec/minReplicas
+        value: 1
+      - op: replace
+        path: /spec/maxReplicas
+        value: 3
+      - op: replace
+        path: /spec/behavior/scaleDown/stabilizationWindowSeconds
+        value: 60
