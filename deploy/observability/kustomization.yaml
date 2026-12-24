@@ -1,0 +1,46 @@
+# Prometheus + Grafana + kube-state-metrics for the PotLuck cluster (#20).
+#
+#   kubectl apply -k deploy/k8s/overlays/local        # the app (#7) first
+#   deploy/observability/k8s/create-secrets.sh        # Grafana admin password
+#   kubectl apply -k deploy/observability             # this file
+#   kubectl -n potluck port-forward svc/grafana 13001:3000
+#
+# It lives in the app's own `potluck` namespace on purpose: Prometheus must
+# send the same METRICS_TOKEN the api checks, and a pod can only mount a
+# Secret from its own namespace. Mounting `potluck-api`'s METRICS_TOKEN key
+# directly (and only that key) means there is exactly one copy of the token,
+# so it can never drift. It also keeps every permission namespaced: a Role,
+# not a ClusterRole. EXPLAINER.md has the reasoning and the alternatives.
+#
+# The Prometheus config, rules and Grafana files are the SAME files compose.yaml
+# mounts; they are only wrapped into ConfigMaps here. Nothing is copied.
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+
+namespace: potluck
+
+labels:
+  - pairs:
+      app.kubernetes.io/part-of: potluck-observability
+    includeSelectors: false
+
+resources:
+  - k8s/rbac.yaml
+  - k8s/prometheus.yaml
+  - k8s/kube-state-metrics.yaml
+  - k8s/grafana.yaml
+
+configMapGenerator:
+  - name: prometheus-config
+    files:
+      - prometheus.yml=prometheus/prometheus.yml
+      - rules.yml=prometheus/rules.yml
+  - name: grafana-datasources
+    files:
+      - prometheus.yaml=grafana/provisioning/datasources/prometheus.yaml
+  - name: grafana-dashboard-provider
+    files:
+      - potluck.yaml=grafana/provisioning/dashboards/potluck.yaml
+  - name: grafana-dashboards
+    files:
+      - potluck-api.json=grafana/dashboards/potluck-api.json
