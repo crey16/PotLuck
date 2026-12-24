@@ -32,8 +32,11 @@ env:
   # sha256 of kubeconform-linux-amd64.tar.gz for KUBECONFORM_VERSION, from
   # the release's CHECKSUMS file. Update both together.
   KUBECONFORM_SHA256: 9bc2bffbf71f261128533edaf912153948b7ff238f9a531ae6d34466ec287883
-  # Schema version to validate against. TODO(human): match the cluster's minor version once chosen.
-  K8S_SCHEMA_VERSION: 1.33.0
+  # Schema version to validate against: the minor of the cluster the local
+  # proof ran on (k3d, rancher/k3s:v1.35.5-k3s1 — deploy/k8s/EXPLAINER.md).
+  # Move it with the cluster; a cloud cluster on an older minor should pin
+  # its own version here.
+  K8S_SCHEMA_VERSION: 1.35.0
 
 jobs:
   validate:

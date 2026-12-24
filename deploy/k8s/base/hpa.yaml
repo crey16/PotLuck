@@ -1,13 +1,13 @@
-# HorizontalPodAutoscalers — SHAPE ONLY. The autoscaling policy is
-# human-written (issue #7). As shipped these are inert: minReplicas ==
-# maxReplicas == 1, so nothing scales until the TODOs are filled in.
+# HorizontalPodAutoscalers — the production-shaped policy. The local overlay
+# lowers the floor and shortens the scale-down window so a laptop can show a
+# full up-and-down cycle in a few minutes. Reasoning: EXPLAINER.md.
 #
-# `maxReplicas` is required by the schema, which is the only reason a number
-# appears here at all. Do NOT read 1 as a recommendation.
-#
-# Note: autoscaling/v2 with no `metrics` defaults to 80% average CPU — which
-# is meaningless without resources.requests on the target. Write `metrics`
-# explicitly.
+# Signal: average CPU utilisation, as a percentage of each pod's CPU
+# *request* (100m in both Deployments). It is the one signal that works
+# with nothing but metrics-server. Its known weakness — the api is mostly
+# I/O-bound on the DB pool, so CPU can under-react while requests queue — is
+# what `potluck_http_requests_in_progress` (infra/metrics-contract.md) is
+# for, once #20 installs Prometheus and an adapter. See DESIGN.md §6.
 apiVersion: autoscaling/v2
 kind: HorizontalPodAutoscaler
 metadata:
@@ -19,10 +19,44 @@ spec:
     apiVersion: apps/v1
     kind: Deployment
     name: api
-  minReplicas: 1   # TODO(human): floor — ≥2 if you want a rolling restart or node drain to stay up.
-  maxReplicas: 1   # TODO(human): ceiling — bounded by the Supabase pooler budget, DESIGN.md §5. Placeholder.
-  # TODO(human): metrics — CPU utilisation vs. request rate / p95 via a metrics adapter (DESIGN.md §6).
-  # TODO(human): behavior.scaleUp / scaleDown — stabilisation windows so a load test does not flap.
+  # Two so a rolling restart or a node drain never takes the API to zero.
+  minReplicas: 2
+  # Bounded by the database, not by compute (DESIGN.md §5): each pod holds
+  # up to 2 pooler connections, so 8 pods (+1 rollout surge) = 18 clients,
+  # which is already past the ~15 transactions the backend pool can run at
+  # once. More pods past that add queueing, not throughput. Revisit after
+  # the #21 load test finds the real knee.
+  maxReplicas: 8
+  metrics:
+    - type: Resource
+      resource:
+        name: cpu
+        target:
+          type: Utilization
+          # 70%, not the 80% default: leaves headroom for the ~15-30s a new
+          # pod needs to be scheduled, started and pass readiness.
+          averageUtilization: 70
+  behavior:
+    scaleUp:
+      # React immediately; at most double, or +2 pods, per 30s.
+      stabilizationWindowSeconds: 0
+      selectPolicy: Max
+      policies:
+        - type: Percent
+          value: 100
+          periodSeconds: 30
+        - type: Pods
+          value: 2
+          periodSeconds: 30
+    scaleDown:
+      # Only remove pods after 5 minutes of consistently lower demand, and
+      # one at a time, so bursty traffic does not flap.
+      stabilizationWindowSeconds: 300
+      selectPolicy: Max
+      policies:
+        - type: Pods
+          value: 1
+          periodSeconds: 60
 ---
 apiVersion: autoscaling/v2
 kind: HorizontalPodAutoscaler
@@ -35,7 +69,33 @@ spec:
     apiVersion: apps/v1
     kind: Deployment
     name: web
-  minReplicas: 1   # TODO(human): floor.
-  maxReplicas: 1   # TODO(human): ceiling. Placeholder.
-  # TODO(human): metrics — web is SSR + static; decide whether it needs its own signal or just a fixed pair.
-  # TODO(human): behavior.
+  minReplicas: 2
+  # web talks to Supabase over REST, not the pooler, so the DB connection
+  # budget does not bound it; 6 is a cost ceiling.
+  maxReplicas: 6
+  metrics:
+    - type: Resource
+      resource:
+        name: cpu
+        target:
+          type: Utilization
+          # Server rendering is CPU-bound, so CPU is an honest signal here.
+          averageUtilization: 70
+  behavior:
+    scaleUp:
+      stabilizationWindowSeconds: 0
+      selectPolicy: Max
+      policies:
+        - type: Percent
+          value: 100
+          periodSeconds: 30
+        - type: Pods
+          value: 2
+          periodSeconds: 30
+    scaleDown:
+      stabilizationWindowSeconds: 300
+      selectPolicy: Max
+      policies:
+        - type: Pods
+          value: 1
+          periodSeconds: 60

@@ -6,18 +6,30 @@
 #
 # pathType Prefix matches whole path segments: /api and /api/... go to api,
 # /apiary would go to web.
+#
+# Controller: Traefik, in both overlays. k3d (the local cluster) ships it
+# preinstalled, and it installs on any cloud cluster with one Helm chart, so
+# the same Ingress works in both places. ingress-nginx is retired (DESIGN.md
+# §3). Traefik v3 sets no backend response timeout by default, so the API's
+# own 30s pool timeout is the one that fires and the client sees the API's
+# status code. If the controller changes, re-check that its backend/read
+# timeout is ABOVE 30s.
+#
+# /api/metrics is reachable through this Ingress; the METRICS_TOKEN bearer
+# check is the guard (infra/metrics-contract.md). An Ingress-level deny is
+# the optional second layer and needs a controller-specific object
+# (a Traefik Middleware CRD), so it is left to #20.
 apiVersion: networking.k8s.io/v1
 kind: Ingress
 metadata:
   name: potluck
   labels:
     app.kubernetes.io/name: potluck
-  # TODO(human): controller-specific annotations (backend/read timeout > the API's 30s pool timeout, body size, TLS redirect).
 spec:
-  # TODO(human): ingressClassName — depends on the controller you install (DESIGN.md §3; note ingress-nginx is retired).
-  # TODO(human): tls — hosts + secretName (cert-manager or the cloud's managed certificate).
+  ingressClassName: traefik
   rules:
-    # TODO(human): host — e.g. the cloud URL; omitted here, so this rule matches any host.
+    # No host in the base, so the rule matches any Host header (the local
+    # overlay relies on that). The cloud overlay patches in a host and TLS.
     - http:
         paths:
           - path: /api
