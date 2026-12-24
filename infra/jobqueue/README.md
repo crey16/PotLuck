@@ -1,17 +1,15 @@
 # infra/jobqueue
 
 A job queue and worker pool for the offline postflop precompute: one job is one
-`root-ev` solve of one (subgame, flop). Issue #3.
+`root-ev` solve of one (subgame, flop). Issue #3. Built with AI coding agents.
 
-**Status: scaffolding.** The types and protocols are real. Every behaviour
-body raises `NotImplementedError("TODO(human): …")`, and the tests define what
-it has to do. The implementation is human-written (the issue is labelled
-`human-written`).
+**Start with [`EXPLAINER.md`](EXPLAINER.md)**: what it is for, how a job flows,
+every design choice with the alternatives, failure handling, and how to run it.
 
-- `DESIGN.md`: the compute unit with measured runtimes, why the shell batch
-  is fragile, the requirements, the backend options (the choice is still
-  open), the lifecycle, Kubernetes and metrics, and open questions.
-- `REVIEW_HINTS.md`: what to check while implementing it.
+- `DESIGN.md`: the engineering spec: measured runtimes, why the shell batch is
+  fragile, requirements, lifecycle, Kubernetes, metrics, and the decisions on
+  its open questions.
+- `REVIEW_HINTS.md`: the review checklist the implementation was held to.
 
 ## Run the tests
 
@@ -21,36 +19,32 @@ From the repo root:
 .venv/bin/python -m pytest infra/jobqueue -q
 ```
 
-Today all 55 fail with `NotImplementedError: TODO(human): …`. That is the
-expected state. To confirm nothing fails for any other reason (an import
-error, a bad fixture):
+Without a database, the Postgres cases skip. To run everything, start a
+throwaway Postgres and point `JOBQUEUE_TEST_DSN` at it:
 
 ```sh
-.venv/bin/python -m pytest infra/jobqueue -q --tb=line | grep -c "NotImplementedError: TODO(human)"   # 55
+docker run -d --rm --name jobqueue-test-pg -e POSTGRES_PASSWORD=jqtest \
+    -e POSTGRES_USER=jq -e POSTGRES_DB=jq -p 127.0.0.1:55444:5432 postgres:16-alpine
+JOBQUEUE_TEST_DSN=postgresql://jq:jqtest@127.0.0.1:55444/jq .venv/bin/python -m pytest infra/jobqueue -q
+docker stop jobqueue-test-pg     # --rm deletes it
 ```
 
-No dependencies beyond pytest. `pyproject.toml` already puts the repo root on
-`sys.path`.
+CI runs both halves in `.github/workflows/jobqueue.yml`.
 
 ## Layout
 
 | File | What |
 |---|---|
-| `spec.py` | `JobSpec`, `idempotency_key` |
+| `spec.py` | `JobSpec` (validated), `idempotency_key` |
 | `queue.py` | `Queue` protocol, `Job`/`Lease`/`QueueStats`, `RetryPolicy`, `InMemoryQueue` (reference backend) |
+| `postgres.py` | `PostgresQueue`: the production backend (`SKIP LOCKED`) |
 | `results.py` | `ResultStore` protocol, `FilesystemResultStore`, `validate_root_ev_output` |
-| `solver.py` | `SolverRunner` protocol, `RootEvSubprocessRunner` (real subprocess glue, already written) |
-| `worker.py` | `Worker`: claim, solve, store, ack |
+| `solver.py` | `SolverRunner` protocol, `RootEvSubprocessRunner` |
+| `worker.py` | `Worker`: claim, solve, store, ack, with a heartbeat thread |
 | `plan.py` | `plan_jobs`: subgame dirs × flop list, which becomes the job specs |
+| `version.py` | `solver_version`: what "the same solver" means |
+| `cli.py`, `__main__.py` | `python -m infra.jobqueue enqueue / work / status / redrive` |
 | `clock.py` | `Clock` protocol, `SystemClock` |
-| `tests/fakes.py` | `FakeClock`, `FakeSolver` (scripted ok/fail/corrupt/wrong_flop/crash), fixtures |
-| `tests/test_jobqueue_*.py` | the behaviour, one file per module |
-
-## Suggested order
-
-1. `idempotency_key` and `RetryPolicy.delay_for`: pure functions.
-2. `validate_root_ev_output`, then `FilesystemResultStore`.
-3. `InMemoryQueue`: it pins the contract.
-4. `plan_jobs`, then `Worker.run_once`.
-5. The real backend. Add it to `queue_factory` in `tests/conftest.py` so the
-   whole contract suite runs against it too.
+| `tests/fakes.py` | `FakeClock`, `FakeSolver`, fixtures |
+| `tests/stub_root_ev.py` | a `root-ev` stand-in with the same CLI, for process-level tests |
+| `tests/test_jobqueue_*.py` | the behaviour, one file per area |

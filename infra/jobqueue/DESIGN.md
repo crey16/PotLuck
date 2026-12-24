@@ -1,10 +1,10 @@
 # Solver job queue — design (issue #3)
 
-Status: **proposal, awaiting Collin's review.** The backend choice is
-deliberately left open (§6). Everything under `infra/jobqueue/` other than this
-doc, `README.md` and `REVIEW_HINTS.md` is scaffolding: real types and
-protocols, `TODO(human)` bodies, and failing tests that define the behaviour.
-The implementation is human-written (issue label `human-written`).
+Status: **implemented** (2026-12-23), built with AI coding agents. This doc
+began as the proposal that shipped with the scaffolding (PR #31); the open
+choices it listed are now decided, and §6 and §10 record each decision. For
+a plain-English walk-through with the reasoning and the alternatives, read
+[`EXPLAINER.md`](EXPLAINER.md) first.
 
 ---
 
@@ -60,7 +60,12 @@ from more machines/pods, never more threads per worker.
 
 ## 2. Why the current shell batch is fragile
 
-Each item is in the code or the logs today.
+Each item was in the code or the logs when this was written (PR #31).
+**Update:** `run-subgames.sh` has since been fixed on `main` (commit `1eae147`)
+for items 1 and 2: it now solves into a scratch dir, validates, renames into
+place, and captures the exit status without the zsh `status` trap. Items 3–8
+still motivate the queue: the shell batch remains single-machine, sequential,
+unguarded against a second copy, and without per-output provenance.
 
 1. **A partial output is indistinguishable from a finished one.** `root-ev`
    writes the final path directly — `File::create(&path)` then `write_all`
@@ -174,7 +179,7 @@ stateDiagram-v2
     LEASED --> DONE: ack (result durable + valid)
     LEASED --> PENDING: nack, attempts < max\nnot_before = now + backoff(attempts)
     LEASED --> DEAD: nack, attempts >= max
-    LEASED --> LEASED: lease expired, attempts < max\nre-claimed by another worker
+    LEASED --> PENDING: lease expired, attempts < max\nclaimable at once (no backoff)
     LEASED --> DEAD: lease expired, attempts >= max\n(poison: OOM / hang every time)
     DEAD --> PENDING: redrive (human), attempts = 0
     DONE --> [*]
@@ -199,19 +204,28 @@ flowchart TD
     D -.->|SIGKILL / OOM| X[no ack, no nack:\nlease expires → retried, attempt consumed]
 ```
 
+An expired lease is settled lazily ("reaped") at the start of every queue
+operation: it goes back to `PENDING` with `last_error = "lease expired: …"`,
+or to `DEAD` if that claim was the last allowed. No background sweeper is
+needed, and a job never sits in `LEASED` with a lease that has run out as far
+as any reader can tell.
+
 Ordering rule: **write durably, then ack.** Ack-then-write can lose a result;
 write-then-ack can at worst redo one (which the store makes harmless).
 
-Sizing defaults (all tunable, all placeholders until measured on the target
-hardware): visibility timeout 120s with a 30s heartbeat — without heartbeats
+Sizing defaults (all tunable via the CLI, all placeholders until measured on
+the target hardware): visibility timeout 120s with a 30s heartbeat — without heartbeats
 the timeout would need to exceed the worst contended solve (2,300s observed),
 which would make crash recovery take 40 minutes. `max_attempts` 5; backoff
-30s × 2ⁿ capped at 15 min with ±20% jitter. A solve-level timeout of ~10× the
-per-subgame median (e.g. 1,700s for `p50`) catches hangs that still heartbeat.
+30s × 2ⁿ capped at 15 min with ±20% jitter. A solve-level timeout catches
+hangs that still heartbeat; the CLI defaults it to **3,600s** for every
+subgame — above the 2,300s worst contended solve — rather than ~10× each
+subgame's median, because one flat ceiling is harder to get wrong and a hang is
+rare enough that waiting an hour to notice costs little.
 
 ---
 
-## 6. Backend options — **the choice is Collin's**
+## 6. Backend options — **decided: A, self-hosted Postgres** (`postgres.py`)
 
 All three satisfy the `Queue` protocol in `queue.py`; the contract tests are
 written against a `queue_factory` fixture so a second backend runs the same
@@ -260,9 +274,9 @@ delivery counts.
   runs on Vercel + Supabase; and the solver workers would have to run where
   they can reach it.
 
-### Recommendation (not a decision)
+### Decision
 
-**A, self-hosted Postgres**, with the in-memory backend kept as the
+**A, self-hosted Postgres** (`PostgresQueue`), with the in-memory backend kept as the
 contract reference. It makes every requirement a constraint or a transaction
 rather than a protocol between two data structures, and it is the easiest of
 the three to inspect when a multi-day batch looks wrong — which is the failure
@@ -270,6 +284,12 @@ this project has actually had. Worth noting as a fourth, smaller option:
 **SQLite (WAL) on the batch host** gives the same SQL model with zero
 operations for the single-machine case, but cannot serve workers on other
 hosts, so it does not get #7 anywhere.
+
+`tests/conftest.py` runs the whole contract suite, and every worker test,
+against both `InMemoryQueue` and `PostgresQueue` (the latter when
+`JOBQUEUE_TEST_DSN` names a throwaway database; CI provides one in
+`.github/workflows/jobqueue.yml`). `psycopg` was already a dependency in
+`api/requirements.txt`, so the backend adds no new package.
 
 ---
 
@@ -331,45 +351,44 @@ learned that contention makes the mean measure the interference.
 
 ---
 
-## 10. Open questions for Collin
+## 10. Decisions on the open questions
 
-1. **Backend:** A (Postgres SKIP LOCKED), B (Redis Streams), C (SQS), or SQLite
-   for a single-host first cut? Recommendation above; your call.
-2. **Throughput measurement (acceptance criterion 1/2/4/8 workers).** At
-   11.2 GB per solve, 8 real workers needs ~100 GB across several machines.
-   Options: measure on real hardware/pods; measure with narrowed ranges (much
-   smaller, but no longer the production workload); or measure the queue alone
-   with a sleep-based fake solver and report solver scaling separately. Which
-   counts?
-3. **What exactly is `solver_version`?** The git object ids of `solver/src` +
-   `Cargo.{toml,lock}` (cheap,
-   reproducible, but a local uncommitted change is invisible without the dirty
-   check) or the sha256 of the built `root-ev` binary (exact, but changes
-   with compiler/toolchain even when the maths does not)?
-4. **Adopting the 100 existing `ev-strat/` outputs.** They have no meta
-   sidecar, so under R9 they do not count. Write a one-off import that
-   validates each and stamps it with the key of the binary that is *believed*
-   to have produced it — or re-solve (~3.8h)? The import requires trusting
-   that today's `solver/src` + `Cargo.lock` equal what ran on 2026-08-29.
-5. **Output store:** keep the local filesystem layout (works with
-   `accuracy.ts` unchanged) or move to object storage for #7 and sync down?
-   Affects whether atomic rename is available.
-6. **Output path vs. solver version.** The key includes the solver version but
-   the path `<spot>/<flop>.ev.json` does not, so a new solver build would
-   overwrite the old one's outputs in place. Mirror the existing "flop lists
-   do not mix → fresh out-root" rule with "solver versions do not mix → one
-   out-root per version"? (Recommended.)
-7. **Exploitability gate.** `root-ev` stops at 1,000 iterations even if the
-   0.3%-of-pot target was not reached, and still exits 0. Should validation
-   reject `exploitability > pot × 0.003`? All 100 M8.7F outputs pass it; the
-   tests do not pin it either way.
-8. **Stale ack policy.** The contract rejects an ack from a superseded lease
-   (`LeaseLost`) even when that worker's output is valid; the new holder will
-   find the output and fast-ack. Alternative: accept a late ack if the result
-   is valid. The tests pin the strict version; change them if you disagree.
-9. **Should `nack` distinguish deterministic failures** (exit 2 usage error,
-   invalid config → straight to DEAD) from transient ones (OOM, timeout →
-   retry)? Currently every failure retries.
-10. **Fix the two shell bugs found here** (`status` read-only in zsh at
-    `run-subgames.sh:92`; the `nomatch` accident at `:62`) in a separate
-    issue, or leave the shell batch frozen once the queue replaces it?
+The scaffolding left these open. Each is now decided; EXPLAINER.md gives the
+reasoning in plain English.
+
+1. **Backend:** A, Postgres `SKIP LOCKED` (§6). In-memory stays as the
+   contract reference.
+2. **Throughput at 1/2/4/8 workers: still open.** The tests prove the queue
+   distributes work correctly across processes with a stub solver; a real
+   solver-scaling number needs ~12 GB per worker of real hardware, which this
+   change did not have. Measure it on #7's pods.
+3. **`solver_version`:** the git object ids of `solver/src` +
+   `Cargo.{toml,lock}`, hashed to `solver@<16 hex>`, with `-dirty` appended
+   when those paths have uncommitted changes; `enqueue` refuses a dirty
+   version without `--allow-dirty` (`version.py`). The binary's own sha256 is
+   **also** written to every output's meta sidecar as provenance, so a binary
+   built from different source is detectable, without making the key
+   change with the compiler.
+4. **Adopting the 100 `ev-strat/` outputs: not done.** No import was written
+   and `ev-strat/` was not touched. Under the rules here those files do not
+   count (no meta sidecar). Re-solving them (~3.8h) is the clean option; an
+   import would require trusting today's `solver/src` equals what ran in
+   August.
+5. **Output store:** the local/POSIX filesystem layout, unchanged, so
+   `accuracy.ts`/`evtable.ts` work as before. Object storage is deferred to #7.
+6. **Output path vs. solver version:** one out-root per solver version is the
+   rule (documented in EXPLAINER.md). If an output from another version is
+   found at the path being written, `put` **moves it aside**
+   (`*.displaced-<time>`) instead of silently overwriting or deleting it.
+7. **Exploitability gate: not enforced.** `root-ev` is deterministic enough
+   that a solve that missed the 0.3% target will miss it again; rejecting it
+   would burn every retry and dead-letter the job for no new information.
+   The value stays in the output for `accuracy.ts` to judge.
+8. **Stale ack policy: strict**, as the tests pin. A superseded lease cannot
+   ack; its output is already durable and the new holder fast-acks it.
+9. **Deterministic vs transient failures:** every failure retries, up to
+   `max_attempts`. A usage error fails in milliseconds, so the waste is
+   negligible, and misclassifying a transient failure as permanent would be
+   worse. Revisit if a real batch shows otherwise.
+10. **The shell-runner bugs** were fixed on `main` separately (`1eae147`);
+    this change does not edit `run-subgames.sh`.
