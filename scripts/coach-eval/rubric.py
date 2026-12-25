@@ -140,7 +140,6 @@ def _private_write(path: Path, text: str) -> None:
 
 
 def main(argv: list[str] | None = None) -> int:
-    import json as _json
 
     import casefacts
     import report
@@ -157,27 +156,27 @@ def main(argv: list[str] | None = None) -> int:
     args = parser.parse_args(argv)
 
     if args.cmd == "export":
-        cases = {c["case_id"]: c for c in _json.loads((HERE / "eval-set.json").read_text("utf8"))["cases"]}
+        cases = {c["case_id"]: c for c in json.loads((HERE / "eval-set.json").read_text("utf8"))["cases"]}
         facts = lambda case_id: casefacts.facts_text(cases[case_id])  # noqa: E731
         entries: list[dict] = []
         for label in args.runs:
             entries += entries_from_run(report.load_run(report.find_run(report.RESULTS, label)), facts)
         for label in args.diagnose:
-            entries += entries_from_run(_json.loads((LOCAL / f"diagnose-{label}.json").read_text("utf8")), facts)
+            entries += entries_from_run(json.loads((LOCAL / f"diagnose-{label}.json").read_text("utf8")), facts)
         if args.split:
             entries = [e for e in entries if e["split"] == args.split]
         if not entries:
             raise SystemExit("nothing to export")
         md, key = export(entries, args.seed)
         _private_write(LOCAL / "rubric-blind.md", md)
-        _private_write(LOCAL / "rubric-key.json", _json.dumps(key, indent=2, sort_keys=True))
+        _private_write(LOCAL / "rubric-key.json", json.dumps(key, indent=2, sort_keys=True))
         print(f"exported {len(key)} items to .local/rubric-blind.md")
         return 0
 
-    key = _json.loads((LOCAL / "rubric-key.json").read_text("utf8"))
-    summary = import_scores(_json.loads(args.scores.read_text("utf8")), key)
-    _private_write(LOCAL / "rubric-summary.json", _json.dumps(summary, indent=2, sort_keys=True))
-    print(_json.dumps({k: {d: v[d] for d in (*DIMENSIONS, "n")} for k, v in summary.items()}, indent=2))
+    key = json.loads((LOCAL / "rubric-key.json").read_text("utf8"))
+    summary = import_scores(json.loads(args.scores.read_text("utf8")), key)
+    _private_write(LOCAL / "rubric-summary.json", json.dumps(summary, indent=2, sort_keys=True))
+    print(json.dumps({k: {d: v[d] for d in (*DIMENSIONS, "n")} for k, v in summary.items()}, indent=2))
     return 0
 
 

@@ -17,7 +17,9 @@ the API answers each request with the row it already has. The local decision
 UUIDs are written to the git-ignored ``.local/decisions.json`` (mode 600) and
 never committed or printed.
 
-To reseed from scratch, delete player2's play rows (see README "Reseeding").
+To reseed from scratch: ``seed_db.py --reset`` deletes ONLY player2's two
+eval sessions (the delete cascades to their hands, decisions, actions and
+cached coach texts), then seeds again.
 """
 from __future__ import annotations
 
@@ -105,6 +107,28 @@ class PlayApi(Protocol):
     def complete_hand(self, hand_id: str) -> dict: ...
 
 
+RESET_SQL = "delete from play_sessions where user_id = %s and client_session_id = any(%s::uuid[])"
+
+
+def reset(dsn: str, user_id: str, *, connect=None) -> int:
+    """Delete the eval user's two eval sessions (cascades). Returns rows deleted."""
+    from localonly import require_loopback
+
+    require_loopback("DATABASE_URL", dsn)
+    uuid.UUID(user_id)
+    ids = sorted(s.client_session_id for s in plan_sessions().values())
+    if connect is None:
+        import psycopg
+
+        connect = psycopg.connect
+    with connect(dsn, connect_timeout=5) as conn:
+        with conn.cursor() as cur:
+            cur.execute(RESET_SQL, (user_id, ids))
+            count = cur.rowcount
+        conn.commit()
+    return int(count)
+
+
 def write_private(path: Path, data: Any) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     tmp = path.with_suffix(".tmp")
@@ -156,11 +180,15 @@ def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="Seed the coach eval set (local only).")
     parser.add_argument("--api", default=DEFAULT_API)
     parser.add_argument("--users", type=Path, default=USERS_ENV)
+    parser.add_argument("--reset", action="store_true",
+                        help="first delete the eval user's two eval sessions (cascades), then seed")
     args = parser.parse_args(argv)
     env = load_localdev(app_root())
     api = ApiClient(api_url=args.api, supabase_url=env["SUPABASE_URL"],
                     anon_key=env["NEXT_PUBLIC_SUPABASE_ANON_KEY"])
     api.login(load_player(args.users, 2))
+    if args.reset:
+        print(f"reset: deleted {reset(env['DATABASE_URL'], api.user_id())} eval sessions")
     cases = json.loads(EVAL_SET.read_text("utf8"))["cases"]
     result = run(cases, api, DECISIONS)
     print(f"seeded {len(result['cases'])} cases; ids in .local/decisions.json")

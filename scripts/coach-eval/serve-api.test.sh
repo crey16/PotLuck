@@ -103,7 +103,7 @@ sleep 0.5
 out="$(PORT_UNDER_TEST="$FREE_PORT" serve ENGINE_URL="http://127.0.0.1:8090" ENGINE_API_KEY="$KEY" 2>&1)"; code=$?
 expect_code "busy port refused" 2 "$code" "$out"
 no_uvicorn "  ...and uvicorn did not start"
-kill "$LISTENER" 2>/dev/null; LISTENER=""
+kill "$LISTENER" 2>/dev/null; wait "$LISTENER" 2>/dev/null; LISTENER=""
 
 echo "serve-api: success"
 new_app

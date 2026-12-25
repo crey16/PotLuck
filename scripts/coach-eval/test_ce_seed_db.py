@@ -142,3 +142,26 @@ def test_rerun_is_idempotent(tmp_path):
     first = seed_db.run(CASES[:4], StubApi(), out)
     second = seed_db.run(CASES[:4], StubApi(), out)
     assert first == second
+
+
+def test_reset_deletes_only_the_two_eval_sessions_of_the_eval_user():
+    from test_ce_cache import FakeConn
+
+    log = []
+    user = "11111111-2222-3333-4444-555555555555"
+    count = seed_db.reset("postgresql://postgres:postgres@127.0.0.1:54322/postgres", user,
+                          connect=lambda dsn, **k: FakeConn(log, rowcount=2))
+    assert count == 2
+    (sql, params), = log
+    assert " ".join(sql.split()).lower() == (
+        "delete from play_sessions where user_id = %s and client_session_id = any(%s::uuid[])")
+    sessions = seed_db.plan_sessions()
+    assert params == (user, sorted(s.client_session_id for s in sessions.values()))
+
+
+def test_reset_refuses_a_remote_dsn():
+    from localonly import LocalOnlyError
+
+    with pytest.raises(LocalOnlyError):
+        seed_db.reset("postgresql://u:p@db.example.com/x", "11111111-2222-3333-4444-555555555555",
+                      connect=lambda *a, **k: 1 / 0)

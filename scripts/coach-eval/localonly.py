@@ -13,7 +13,6 @@ variable name, never the value.
 """
 from __future__ import annotations
 
-import os
 from dataclasses import dataclass, field
 from pathlib import Path
 from urllib.parse import parse_qsl
@@ -141,7 +140,3 @@ def load_player(path: Path | str = USERS_ENV, number: int = 2) -> Credentials:
 def app_root() -> Path:
     """The checkout this script lives in (``scripts/coach-eval/..``)."""
     return Path(__file__).resolve().parents[2]
-
-
-def env_or(key: str, default: str) -> str:
-    return os.environ.get(key) or default
