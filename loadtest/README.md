@@ -42,6 +42,8 @@ exists and `results/runs/` holds no run. See [Before real numbers](#before-real-
 
 Tests: `node --test loadtest/lib/guard.test.mjs loadtest/results/*.test.mjs loadtest/hpa-log.test.mjs`.
 
+`results/verdict.mjs` decides whether a run is valid (exit 99 is fine only in a measured run; any 401/409 invalidates it); `measure.sh` calls it per scenario and keeps k6's console in `<run>/k6.log`.
+
 No npm dependencies. You need [k6](https://grafana.com/docs/k6/latest/set-up/install-k6/)
 (`brew install k6`, or the `grafana/k6` Docker image) and Node ≥ 18.
 
@@ -244,11 +246,13 @@ worktree) or in `LOADTEST_FORBID_SUPABASE_REFS`.
 
 | Guard | Where | Refuses |
 |---|---|---|
-| Target host | `lib/guard.js`, enforced in k6's init context (`lib/config.js`) and again in `run.sh` | `potluck-poker.vercel.app`, `hcwk-wizard.vercel.app` — **no override**. Any other `*.vercel.app` unless `LOADTEST_ALLOW_VERCEL_HOST=<that exact host>` (a preview inherits production's env, i.e. production's database, unless someone changed it). Hosts in `LOADTEST_EXTRA_FORBIDDEN_HOSTS`. |
+| Target host | `lib/guard.js`, enforced in k6's init context (`lib/config.js`) and again in `run.sh` | `potluck-poker.vercel.app`, `hcwk-wizard.vercel.app` — **no override**. Any other `*.vercel.app` unless `LOADTEST_ALLOW_VERCEL_HOST=<that exact host>` (a preview inherits production's env, i.e. production's database, unless someone changed it). **Any Supabase host** (`*.supabase.co`, `*.supabase.com`, `*.supabase.in`) — **no override**. Hosts with percent-encoding, empty labels or other non-hostname characters. Hosts in `LOADTEST_EXTRA_FORBIDDEN_HOSTS`. |
 | Token issuer | `lib/auth.js` setup | Tokens whose `iss` names a ref in `LOADTEST_FORBID_SUPABASE_REFS` |
 | Token project | `tokens/provision.mjs` | Minting against the project `.env.local` names |
 | Token validity | `lib/auth.js` setup | No tokens, non-JWT, expiring mid-run, or rejected by the API (401/403 on the probe) — abort before any load |
 | Pack drift | `play.js` setup | Fixture `content_hash` ≠ the API's pack |
+| Invalid run | `lib/config.js` counter `loadtest_invalid_responses` (threshold `count==0`) + `results/verdict.mjs`, run by `measure.sh` | A 401 (token) or play 409 (fixture) mid-run: the run is marked invalid even when k6's exit 99 would otherwise read as "past the knee" |
+| Local only | `measure.sh` | Non-local kube context, an api not wired to the in-cluster postgres + stand-in issuer, a `BASE_URL` other than `http://localhost`/`127.0.0.1`, battery power (measured runs) |
 
 A refused run exits non-zero having sent **no** requests (the guard runs in the
 init context, before setup()).
