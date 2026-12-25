@@ -180,10 +180,13 @@ def test_rejected_flop_ids_never_occupy_the_cache() -> None:
 
 
 def test_pack_fits_the_full_cache_budget() -> None:
-    # Parsed solves take ~9.5x their file size in memory (#45 Research §2), so
-    # 20 MB of files is ~190 MiB per pod against the api's 384Mi limit.
+    # Budget per api pod = app baseline + the full cache, measured in the k3d
+    # pods during #45's window: ~83 MiB baseline, and 196 MiB peak with all 25
+    # flops (10.4 MB of files) cached, so ~10.8 MiB of RSS per MB of files.
+    # 15 MB of files -> ~162 MiB cached + 83 MiB = ~245 MiB, under #45's
+    # 256 MiB ceiling (2/3 of the api's 384Mi limit).
     total = sum((_SOLVE_DIR / f"{flop}.json").stat().st_size for flop in _manifest_flops())
-    assert total <= 20_000_000, (
+    assert total <= 15_000_000, (
         f"solve files total {total:,} bytes: pack outgrew the full in-process cache: "
         "see #45 option C (compact per-instance format)"
     )

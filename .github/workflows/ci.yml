@@ -40,6 +40,11 @@ jobs:
       # it is absent, so the full suite runs here unmodified.
       - run: npm test
 
+      # The load-test play fixtures must match the committed solver/pack/ (#45):
+      # a re-solved pack would 409 every decision in the next measured run.
+      # Node built-ins only, reads committed files, under a second.
+      - run: node --test loadtest/fixtures/play-fixture.test.mjs
+
       - run: npm run lint
 
       # prebuild runs scripts/sync-solve-pack.mjs, which reads the committed

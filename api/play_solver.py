@@ -212,14 +212,16 @@ def load_manifest() -> dict[str, Any]:
 
 
 # Parsed solve files, sized to hold the whole pack (#45). A parsed flop takes
-# about 3.9 MiB, so all 25 come to about 95 MiB per process (fine under the
-# api pod's 384Mi limit). A miss costs about 3.5 ms of json.loads, and that
-# holds the GIL, so it stalls every other request on the pod. With
-# maxsize=6, uniform traffic over 25 flops missed about 3 lookups in 4. The
-# pack is immutable per fingerprint, so a full cache never goes stale. Bounded
-# rather than None so the memory ceiling stays explicit: test_play.py fails
-# if the pack outgrows it. Filled on demand, with no prewarm (that would add
-# about 90 ms to boot and to every Vercel cold start).
+# about 4.5 MiB of RSS. In #45's k3d window a pod with all 25 cached peaked at
+# 196 MiB (about 83 MiB of that is the app's baseline), under the 384Mi limit.
+# A miss costs about 3.5 ms of json.loads, and that holds the GIL, so it
+# stalls every other request on the pod: with maxsize=6, uniform traffic over
+# 25 flops missed about 3 lookups in 4, and decision p95 at 100 VUs was 79 ms
+# against 31 ms with the full cache. The pack is immutable per fingerprint,
+# so a full cache never goes stale. Bounded rather than None so the memory
+# ceiling stays explicit: test_play.py fails once the pack's files pass 15 MB
+# (~245 MiB per pod with the baseline). Filled on demand, with no prewarm
+# (that would add about 90 ms to boot and to every Vercel cold start).
 _SOLVE_CACHE_SIZE = 32
 
 
