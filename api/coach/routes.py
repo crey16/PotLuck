@@ -15,7 +15,8 @@ for one of the caller's own decisions (logic in ``api/coach/service.py``):
 404    ``{"detail": "play decision not found"}``: missing or not yours
 422    bad body (unknown mode, bad UUID, extra field)
 503    ``{"reason": "coach_unavailable"}``: engine off, down, busy or
-       too slow. The client hides the note; nothing was cached.
+       too slow (or no DB connection in time). The client hides the
+       note; nothing was cached.
 =====  ===========================================================
 
 Both routes send ``Cache-Control: no-store``. The explain route is sync
@@ -26,7 +27,7 @@ from __future__ import annotations
 from typing import Literal
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, Response
+from fastapi import APIRouter, Depends, Request, Response
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, ConfigDict
 
@@ -59,11 +60,15 @@ class ExplainIn(BaseModel):
 @router.post("/api/coach/explain")
 def coach_explain(
     body: ExplainIn,
+    request: Request,
     user_id: str = Depends(current_user_id),
     engine: EngineClient = Depends(get_engine_client),
 ):
     try:
-        result = service.explain(body.decision_id, body.mode, user_id, engine)
+        result = service.explain(
+            body.decision_id, body.mode, user_id, engine,
+            request_id=getattr(request.state, "request_id", None),
+        )
     except service.CoachUnavailable:
         return JSONResponse(
             status_code=503, content={"reason": "coach_unavailable"}, headers=_NO_STORE

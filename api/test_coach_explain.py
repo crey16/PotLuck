@@ -17,7 +17,10 @@ from __future__ import annotations
 
 import copy
 import logging
+import json
 import os
+import subprocess
+import sys
 import threading
 import time
 import uuid
@@ -27,6 +30,7 @@ from urllib.parse import urlsplit
 import psycopg
 import psycopg.errors
 import psycopg.types.json
+import psycopg_pool
 import pytest
 from fastapi import FastAPI, HTTPException
 from fastapi.testclient import TestClient
@@ -126,7 +130,7 @@ class FakeStore:
              prompt_version=PROMPT_VERSION, model=None) -> None:
         self.rows[(decision, mode, prompt_version, model or engine_model())] = (text, source)
 
-    def read(self, decision_id, user_id, mode, model):
+    def read(self, decision_id, user_id, mode, model, timeout=None):
         self.reads += 1
         if self.on_read:
             self.on_read()
@@ -136,7 +140,7 @@ class FakeStore:
         hit = self.rows.get((str(decision_id), mode, service.PROMPT_VERSION, model))
         return facts, (Explanation(hit[0], hit[1], cached=True) if hit else None)
 
-    def store(self, facts, user_id, mode, model, text, source):
+    def store(self, facts, user_id, mode, model, text, source, timeout=None):
         key = (facts.decision_id, mode, service.PROMPT_VERSION, model)
         if key in self.rows:
             won = self.rows[key]
@@ -319,12 +323,74 @@ def test_engine_4xx_is_503_logged_as_error(engine, fake, store, caplog) -> None:
     assert KEY not in errors[0].getMessage()
 
 
-def test_engine_fails_on_retry_is_503_never_a_cached_template(engine, fake, store) -> None:
-    fake.queue(FakeResponse.ok(text=BAD), FakeResponse.error(503, "busy"))
+TEMPLATE_UNCACHED = {
+    "text": template_explanation(FACTS, "live"), "source": "template", "ai": False, "cached": False,
+}
+
+
+@pytest.mark.parametrize(
+    "retry",
+    [
+        FakeResponse.error(503, "busy"),
+        FakeResponse.error(400, "bad request"),
+        FakeResponse.ok(text=GOOD, delay=4.0),  # runs past the live deadline
+    ],
+    ids=["busy", "4xx", "deadline"],
+)
+def test_failed_retry_serves_template_never_cached(engine, fake, store, retry) -> None:
+    fake.queue(FakeResponse.ok(text=BAD), retry)
+    start = time.monotonic()
     resp = _post(engine)
-    assert resp.status_code == 503
+    assert time.monotonic() - start < LIVE_TIMEOUT_S + 0.5
+    assert resp.status_code == 200
+    assert resp.json() == TEMPLATE_UNCACHED
     assert len(_generates(fake)) == 2
     assert store.writes == 0 and store.rows == {}
+
+
+def test_engine_down_on_first_attempt_is_still_503(engine, fake, store) -> None:
+    fake.queue(FakeResponse.error(503, "busy"), FakeResponse.ok(text=GOOD))
+    assert _post(engine).status_code == 503
+    assert len(_generates(fake)) == 1
+
+
+def test_malformed_reply_is_logged_as_malformed(engine, fake, store, caplog) -> None:
+    fake.queue(FakeResponse.raw(200, b"not json", content_type="application/json"))
+    with caplog.at_level(logging.INFO, logger="api.coach.service"):
+        resp = _post(engine)
+    assert resp.status_code == 503
+    errors = [r.getMessage() for r in caplog.records
+              if r.name == "api.coach.service" and r.levelno == logging.ERROR]
+    assert len(errors) == 1
+    assert "malformed" in errors[0] and "rejected" not in errors[0]
+
+
+def test_engine_4xx_is_logged_as_rejected(engine, fake, store, caplog) -> None:
+    fake.queue(FakeResponse.error(401, "bad key"))
+    with caplog.at_level(logging.INFO, logger="api.coach.service"):
+        _post(engine)
+    errors = [r.getMessage() for r in caplog.records
+              if r.name == "api.coach.service" and r.levelno == logging.ERROR]
+    assert len(errors) == 1 and "rejected" in errors[0]
+
+
+# F2: the 0017 text column holds at most 4000 characters.
+OVERSIZE = " Raising was the best option here and " + "very " * 900 + "good."
+
+
+def test_oversize_reply_is_ungrounded_then_retried(engine, fake, store) -> None:
+    assert len(OVERSIZE) > service.MAX_TEXT_CHARS
+    fake.queue(FakeResponse.ok(text=OVERSIZE), FakeResponse.ok(text=GOOD))
+    resp = _post(engine)
+    assert resp.json()["source"] == "llm_retry"
+    assert resp.json()["text"] == GOOD.strip()
+
+
+def test_oversize_twice_falls_back_to_stored_template(engine, fake, store) -> None:
+    fake.queue(FakeResponse.ok(text=OVERSIZE), FakeResponse.ok(text=OVERSIZE))
+    resp = _post(engine)
+    assert resp.json()["source"] == "template" and resp.json()["ai"] is False
+    assert list(store.rows.values()) == [(template_explanation(FACTS, "live"), "template")]
 
 
 # --------------------------------------------------------------------------
@@ -540,7 +606,8 @@ def scripted(monkeypatch):
     holder = {"handler": lambda sql, params: []}
 
     @contextmanager
-    def connection():
+    def connection(timeout=None):
+        holder.setdefault("timeouts", []).append(timeout)
         conn = ScriptedConnection(holder["handler"])
         conns.append(conn)
         yield conn
@@ -606,17 +673,70 @@ def test_other_db_error_on_store_returns_uncached(engine, fake, scripted) -> Non
     assert resp.json()["cached"] is False
 
 
+def test_db_waits_are_bounded_by_the_budget(engine, fake, scripted) -> None:
+    holder, _ = scripted
+    fake.queue(FakeResponse.ok(text=GOOD))
+    assert _post(engine).status_code == 200
+    read_timeout, store_timeout = holder["timeouts"]
+    assert 0 < read_timeout <= LIVE_TIMEOUT_S
+    assert 0 < store_timeout <= LIVE_TIMEOUT_S
+    # the read keeps back enough time to still generate and store
+    assert read_timeout <= LIVE_TIMEOUT_S - service.MIN_GENERATE_S - service.STORE_RESERVE_S
+
+
+def test_store_wait_is_what_is_left_after_generation(fake, scripted) -> None:
+    holder, _ = scripted
+    clock = Clock()
+    slow = AdvancingEngine(fake.url, KEY, clock, 2.0)
+    fake.queue(FakeResponse.ok(text=GOOD))
+    service.explain(uuid.UUID(DECISION), "live", USER, slow, clock=clock)
+    read_timeout, store_timeout = holder["timeouts"]
+    assert read_timeout == pytest.approx(LIVE_TIMEOUT_S - service.MIN_GENERATE_S - service.STORE_RESERVE_S)
+    assert store_timeout == pytest.approx(LIVE_TIMEOUT_S - 2.0)
+
+
+def test_pool_timeout_on_read_is_503(engine, fake, scripted, monkeypatch) -> None:
+    @contextmanager
+    def no_conn(timeout=None):
+        raise psycopg_pool.PoolTimeout("couldn't get a connection")
+        yield  # pragma: no cover
+
+    monkeypatch.setattr(service, "get_connection", no_conn)
+    resp = _post(engine)
+    assert resp.status_code == 503
+    assert resp.json() == {"reason": "coach_unavailable"}
+    assert fake.requests == []
+
+
+def test_get_connection_passes_the_timeout_to_the_pool(monkeypatch) -> None:
+    seen = {}
+
+    class Conn:
+        autocommit = True
+
+    class Pool:
+        @contextmanager
+        def connection(self, timeout=None):
+            seen["timeout"] = timeout
+            yield Conn()
+
+    monkeypatch.setattr(service, "get_pool", lambda: Pool())
+    with service.get_connection(1.25) as conn:
+        assert conn.autocommit is False
+    assert seen["timeout"] == 1.25
+
+
 def test_no_connection_for_store_returns_uncached(engine, fake, scripted, monkeypatch) -> None:
     holder, conns = scripted
     real = service.get_connection
     calls = []
 
     @contextmanager
-    def flaky():
+    def flaky(timeout=None):
         calls.append(1)
-        if len(calls) == 2:  # the store phase cannot get a connection
-            raise psycopg.OperationalError("pool timeout")
-        with real() as conn:
+        if len(calls) == 2:  # the store phase cannot get a connection in time
+            raise psycopg_pool.PoolTimeout("couldn't get a connection")
+        with real(timeout) as conn:
             yield conn
 
     monkeypatch.setattr(service, "get_connection", flaky)
@@ -724,6 +844,85 @@ def test_cache_hit_logs_one_line(engine, fake, store, caplog) -> None:
     assert len(mine) == 1 and mine[0].cached is True and mine[0].attempts == 0
 
 
+def test_request_id_is_logged(fake, store, caplog, engine) -> None:
+    from api.index import app
+
+    app.dependency_overrides[current_user_id] = lambda: USER
+    app.dependency_overrides[get_engine_client] = lambda: engine
+    try:
+        store.seed("Stored text.", "llm")
+        with caplog.at_level(logging.INFO, logger="api.coach.service"):
+            TestClient(app).post(
+                "/api/coach/explain",
+                json={"decision_id": DECISION, "mode": "live"},
+                headers={"x-request-id": "abcdefgh12-1"},
+            )
+    finally:
+        app.dependency_overrides.clear()
+    (rec,) = [r for r in caplog.records if r.name == "api.coach.service"]
+    assert rec.rid == "abcdefgh12-1"
+
+
+def test_coach_logger_has_its_own_json_handler() -> None:
+    from api.coach import logs
+
+    logger = logging.getLogger("api.coach")
+    mine = [h for h in logger.handlers if getattr(h, logs.MARKER, False)]
+    assert len(mine) == 1
+    assert logger.getEffectiveLevel() <= logging.INFO
+    assert logging.getLogger().handlers == [] or all(
+        not getattr(h, logs.MARKER, False) for h in logging.getLogger().handlers
+    )  # the root logger (the rest of the app) is left alone
+
+
+_SUBPROCESS = r"""
+import logging, uuid
+from api.coach import service
+from api.coach.engine import EngineClient
+from api.coach.testing import FakeEngine, FakeResponse
+from api.test_coach_explain import FACTS, FakeStore, GOOD, BAD, DECISION, USER, KEY
+
+store = FakeStore()
+service._read, service._store = store.read, store.store
+with FakeEngine(api_key=KEY) as fe:
+    engine = EngineClient(fe.url, KEY)
+    fe.queue(FakeResponse.ok(text=BAD), FakeResponse.ok(text=GOOD))
+    service.explain(uuid.UUID(DECISION), "live", USER, engine)
+    fe.queue(FakeResponse.error(503, "busy"))
+    store.rows.clear()
+    try:
+        service.explain(uuid.UUID(DECISION), "live", USER, engine)
+    except service.CoachUnavailable:
+        pass
+logging.getLogger("unrelated").info("must not print")
+"""
+
+
+def test_coach_lines_reach_stderr_as_json_in_a_real_process() -> None:
+    """No pytest log capture: a plain interpreter, as uvicorn runs it."""
+    env = {k: v for k, v in os.environ.items() if k not in {"ENGINE_MODEL", "DATABASE_URL"}}
+    root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+    proc = subprocess.run(
+        [sys.executable, "-c", _SUBPROCESS], cwd=root, env=env,
+        capture_output=True, text=True, timeout=30,
+    )
+    assert proc.returncode == 0, proc.stderr
+    lines = [json.loads(line) for line in proc.stderr.splitlines() if line.startswith("{")]
+    by_msg = {}
+    for line in lines:
+        by_msg.setdefault(line["msg"], []).append(line)
+    (ok,) = by_msg["coach explanation"]
+    assert ok["level"] == "INFO" and ok["logger"] == "api.coach.service"
+    assert ok["source"] == "llm_retry" and ok["cached"] is False and ok["attempts"] == 2
+    assert ok["decision_id"] == DECISION and ok["mode"] == "live"
+    (down,) = by_msg["coach unavailable"]
+    assert down["level"] == "WARNING" and down["error"] == "EngineUnavailable"
+    assert "coach grounding failed" in by_msg  # #56's INFO line shows up too
+    assert "must not print" not in proc.stderr + proc.stdout
+    for secret in (KEY, USER, GOOD.strip(), SYSTEM_PROMPT):
+        assert secret not in proc.stderr + proc.stdout
+
+
 # --------------------------------------------------------------------------
 # 17. Mount
 # --------------------------------------------------------------------------
@@ -754,7 +953,7 @@ def db(monkeypatch):
         pytest.fail("refusing a non-local database")
 
     @contextmanager
-    def connection():
+    def connection(timeout=None):
         conn = psycopg.connect(COACH_DB_URL)
         conn.autocommit = False
         try:

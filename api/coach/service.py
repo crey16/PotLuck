@@ -15,8 +15,12 @@ and #57 (the ``coach_explanations`` cache, migration 0017).
 4. ``verdict == "ungraded"``: the deterministic template, no engine call and
    no write (it is a pure function of the stored rows).
 5. Otherwise generate, ground (one retry with a new seed, then the template),
-   store, return. Any ``EngineFailure`` (down, timeout, busy, 4xx) is
-   ``CoachUnavailable`` and **nothing is stored**: an outage is never cached.
+   store, return. A reply over ``MAX_TEXT_CHARS`` (the 0017 limit) counts as
+   ungrounded. If the **first** call fails (``EngineFailure``: down, timeout,
+   busy, 4xx, malformed) the result is ``CoachUnavailable`` and **nothing is
+   stored**: an outage is never cached. If the first reply was ungrounded and
+   the **retry** fails or has no time left, the template is served but not
+   stored (a later call may get a grounded LLM answer).
 
 ## Cache rules
 
@@ -36,7 +40,11 @@ The whole call (owner check, generate, retry, store) fits in
 Each ``generate`` gets what is left minus ``STORE_RESERVE_S``. With less than
 ``MIN_GENERATE_S`` left the engine is not called: on the first attempt that is
 ``CoachUnavailable``; on the retry it is the template, *not* cached (a later
-call with more time may get an LLM answer). Vercel stops a function at 10 s,
+call with more time may get an LLM answer). Pool waits count too: the read
+waits at most what is left minus the time needed to generate and store
+(``PoolTimeout`` there is ``CoachUnavailable``), and the store waits at most
+what is left (``PoolTimeout`` there returns the text uncached). The budget
+starts after auth, so a cold JWKS fetch is outside it, as on every route. Vercel stops a function at 10 s,
 and 8 s plus auth and the database fits; keep it that way when the engine is
 hosted.
 
@@ -55,20 +63,28 @@ No streaming (SSE): grounding must see the whole reply before any of it is
 shown, because a streamed wrong number cannot be taken back. No coach metrics:
 the request-level series already cover this route, and coach-specific ones
 wait until ``infra/metrics-contract.md`` is edited (#54 deferred its engine
-metrics the same way). The one INFO log line per call carries the same data.
+metrics the same way). The one INFO log line per call carries the same data;
+``api/coach/logs.py`` makes it (and every ``api.coach.*`` line) print as JSON
+on stderr in a real run, since nothing else in ``api/`` configures logging.
+
+Known limitation: N identical requests arriving together make N engine calls
+(one row is stored). A per-process in-flight dedupe could cap that at one.
 """
 from __future__ import annotations
 
 import logging
 import os
 import time
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
+from contextlib import contextmanager
 from dataclasses import dataclass
 from uuid import UUID
 
 import psycopg
 import psycopg.errors
+from psycopg_pool import PoolTimeout
 
+from api.coach import logs
 from api.coach.engine import (
     LIVE_TIMEOUT_S,
     REVIEW_TIMEOUT_S,
@@ -80,15 +96,19 @@ from api.coach.engine import (
 from api.coach.facts import DecisionFacts, facts_from_rows
 from api.coach.grounding import ground, template_explanation
 from api.coach.prompt import PROMPT_VERSION, build_messages, generation_params
-from api.db import get_connection
+from api.db import get_pool
 from api.play import _fetch_decision_review
 
+logs.install()
 log = logging.getLogger("api.coach.service")
 
 DEFAULT_ENGINE_MODEL = "smollm2-1.7b-instruct-q8"
 MAX_MODEL_CHARS = 128  # matches the 0017 column check
+MAX_TEXT_CHARS = 4000  # matches the 0017 column check
 STORE_RESERVE_S = 0.25
 MIN_GENERATE_S = 0.3
+MIN_DB_WAIT_S = 0.05
+DB_TIMEOUT_S = 1.0  # default pool wait when no budget is given
 BUDGET_S = {"live": LIVE_TIMEOUT_S, "review": REVIEW_TIMEOUT_S}
 
 
@@ -98,6 +118,14 @@ class CoachUnavailable(Exception):
 
 class _BudgetExhausted(Exception):
     """Too little time left to call the engine at all."""
+
+
+class _RetryFailed(Exception):
+    """The grounding retry raised; ``cause`` is the engine or budget error."""
+
+    def __init__(self, cause: Exception) -> None:
+        super().__init__(type(cause).__name__)
+        self.cause = cause
 
 
 @dataclass(frozen=True)
@@ -115,6 +143,14 @@ def engine_model() -> str:
     """``ENGINE_MODEL`` (trimmed, at most 128 chars) or the default."""
     model = (os.environ.get("ENGINE_MODEL") or "").strip()
     return model[:MAX_MODEL_CHARS] or DEFAULT_ENGINE_MODEL
+
+
+@contextmanager
+def get_connection(timeout: float = DB_TIMEOUT_S) -> Iterator[psycopg.Connection]:
+    """``api.db.get_connection`` with a bounded pool wait (``PoolTimeout``)."""
+    with get_pool().connection(timeout=timeout) as conn:
+        conn.autocommit = False
+        yield conn
 
 
 # --------------------------------------------------------------------------
@@ -137,10 +173,10 @@ _INSERT_SQL = """
 
 
 def _read(
-    decision_id: UUID, user_id: str, mode: str, model: str
+    decision_id: UUID, user_id: str, mode: str, model: str, *, timeout: float = DB_TIMEOUT_S
 ) -> tuple[DecisionFacts, Explanation | None]:
     """Owner check (404), facts, cache lookup. Releases the connection."""
-    with get_connection() as conn:
+    with get_connection(timeout) as conn:
         with conn.cursor() as cur:
             decision_row, action_rows = _fetch_decision_review(cur, decision_id, user_id)
             facts = facts_from_rows(decision_row, action_rows)
@@ -156,13 +192,14 @@ def _read(
 
 
 def _store(
-    facts: DecisionFacts, user_id: str, mode: str, model: str, text: str, source: str
+    facts: DecisionFacts, user_id: str, mode: str, model: str, text: str, source: str,
+    *, timeout: float = DB_TIMEOUT_S,
 ) -> Explanation:
     """Insert, or return the row a concurrent request stored first."""
     fresh = Explanation(text, source, cached=False)
     key = (facts.decision_id, user_id, mode, PROMPT_VERSION, model)
     try:
-        with get_connection() as conn:
+        with get_connection(timeout) as conn:
             try:
                 with conn.cursor() as cur:
                     cur.execute(_INSERT_SQL, (*key, text, source))
@@ -178,11 +215,13 @@ def _store(
             conn.commit()
     except psycopg.Error as exc:
         # The explanation is still valid; failing to save it is not the
-        # player's problem (0017 missing, decision deleted mid-request, pool).
+        # player's problem (0017 missing, decision deleted mid-request, no
+        # pool connection within the budget: PoolTimeout is a psycopg.Error).
         if isinstance(exc, psycopg.errors.UndefinedTable):
             log.warning("coach_explanations table missing; explanation not cached")
         else:
-            log.warning("could not cache coach explanation: %s", type(exc).__name__)
+            log.warning("could not cache coach explanation",
+                        extra={"error": type(exc).__name__})
         return fresh
     return result
 
@@ -192,6 +231,19 @@ def _store(
 # --------------------------------------------------------------------------
 
 
+def _log_engine_error(exc: EngineFailure) -> None:
+    """ERROR for problems on our side or a broken engine, not a busy one."""
+    if not isinstance(exc, EngineError):
+        return
+    if exc.status is not None and 400 <= exc.status < 500:
+        message = "coach engine rejected the request"  # our key or request
+    elif exc.status is None:
+        message = "coach could not encode the engine request"
+    else:
+        message = "coach engine reply malformed"  # bad JSON, wrong shape, too large
+    log.error(message, extra={"engine_status": exc.status})
+
+
 def explain(
     decision_id: UUID,
     mode: str,
@@ -199,6 +251,7 @@ def explain(
     engine: EngineClient,
     *,
     clock: Callable[[], float] = time.monotonic,
+    request_id: str | None = None,
 ) -> Explanation:
     """See the module docstring. Raises ``CoachUnavailable`` or the 404."""
     if not engine.is_configured():
@@ -209,13 +262,23 @@ def explain(
     model = engine_model()
     results: list[GenerateResult] = []
 
-    facts, hit = _read(decision_id, user_id, mode, model)
+    def db_wait(reserve: float = 0.0) -> float:
+        return max(MIN_DB_WAIT_S, deadline - clock() - reserve)
+
+    try:
+        facts, hit = _read(decision_id, user_id, mode, model,
+                           timeout=db_wait(MIN_GENERATE_S + STORE_RESERVE_S))
+    except PoolTimeout:
+        log.warning("coach unavailable", extra={"mode": mode, "error": "PoolTimeout",
+                                                "rid": request_id})
+        raise CoachUnavailable from None
+
     if hit is not None:
         result = hit
     elif facts.verdict == "ungraded":
         result = Explanation(template_explanation(facts, mode), "template", cached=False)
     else:
-        def generate_fn(attempt: int) -> str:
+        def generate_once(attempt: int) -> str:
             timeout = deadline - clock() - STORE_RESERVE_S
             if timeout < MIN_GENERATE_S:
                 raise _BudgetExhausted
@@ -225,34 +288,54 @@ def explain(
                 timeout=timeout,
             )
             results.append(reply)
+            if len(reply.text) > MAX_TEXT_CHARS:
+                # Cannot be stored (0017 check) and no real reply is this
+                # long: treat it as ungrounded, so retry, then template.
+                log.warning("coach reply too long",
+                            extra={"decision_id": facts.decision_id, "chars": len(reply.text)})
+                return ""
             return reply.text
+
+        def generate_fn(attempt: int) -> str:
+            try:
+                return generate_once(attempt)
+            except (EngineFailure, _BudgetExhausted) as exc:
+                if attempt == 0:
+                    raise
+                raise _RetryFailed(exc) from exc
 
         try:
             text, source = ground(generate_fn, facts, mode)
         except EngineFailure as exc:
-            if isinstance(exc, EngineError):
-                # Our key or request is wrong, not a busy engine.
-                log.error("coach engine rejected the request",
-                          extra={"engine_status": exc.status})
+            _log_engine_error(exc)
             log.warning(
                 "coach unavailable",
-                extra={"decision_id": facts.decision_id, "mode": mode,
+                extra={"decision_id": facts.decision_id, "mode": mode, "rid": request_id,
                        "attempts": len(results) + 1, "error": type(exc).__name__},
             )
             raise CoachUnavailable from None
         except _BudgetExhausted:
-            if not results:
-                raise CoachUnavailable from None
-            # First reply was ungrounded and there is no time to retry. The
-            # template is right, but don't freeze it: more time may do better.
+            log.warning(
+                "coach unavailable",
+                extra={"decision_id": facts.decision_id, "mode": mode, "rid": request_id,
+                       "attempts": 0, "error": "BudgetExhausted"},
+            )
+            raise CoachUnavailable from None
+        except _RetryFailed as failed:
+            # The first reply was ungrounded and the retry failed or had no
+            # time. The template is correct, so serve it, but don't cache it:
+            # a later call may well get a grounded LLM answer.
+            if isinstance(failed.cause, EngineFailure):
+                _log_engine_error(failed.cause)
             result = Explanation(template_explanation(facts, mode), "template", cached=False)
         else:
-            result = _store(facts, user_id, mode, model, text, source)
+            result = _store(facts, user_id, mode, model, text, source, timeout=db_wait())
 
     last = results[-1] if results else None
     log.info(
         "coach explanation",
         extra={
+            "rid": request_id,
             "decision_id": facts.decision_id,
             "mode": mode,
             "source": result.source,
