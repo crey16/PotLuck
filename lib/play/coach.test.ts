@@ -379,3 +379,43 @@ test("status: a later call asks again, so the engine coming up is seen", async (
   assert.equal(await c.status(), true);
   assert.equal(calls.length, 2);
 });
+
+/* ------------------------------------------------------------------ *
+ * PR #72 M1 — the latch must not outlive a recovered engine
+ * ------------------------------------------------------------------ */
+
+test("latch: 503, then status true on a new mount, then explain sends a request", async () => {
+  // The exact repro: the module-level client survives client-side navigation.
+  let engineUp = false;
+  const { fetch, calls } = fakeFetch((call) => {
+    if (call.url.endsWith("/status")) return json(200, { available: engineUp });
+    return engineUp ? json(200, OK_LLM) : json(503, { reason: "coach_unavailable" });
+  });
+  const c = client(fetch);
+
+  // Hand A: the explain gets a 503 and the latch closes.
+  assert.equal(await c.status(), false);
+  assert.deepEqual(await c.explain(DECISION, "review"), { kind: "unavailable" });
+  assert.equal(c.isUnavailable(), true);
+
+  // The engine recovers; hand B mounts and checks status.
+  engineUp = true;
+  assert.equal(await c.status(), true);
+  assert.equal(c.isUnavailable(), false, "a positive status check reopens the latch");
+
+  const before = calls.filter((x) => x.url.endsWith("/explain")).length;
+  assert.equal((await c.explain(OTHER, "review")).kind, "ok");
+  assert.equal(calls.filter((x) => x.url.endsWith("/explain")).length, before + 1);
+});
+
+test("latch: a negative status check leaves a closed latch closed", async () => {
+  const { fetch } = fakeFetch((call) =>
+    call.url.endsWith("/status")
+      ? json(200, { available: false })
+      : json(503, { reason: "coach_unavailable" })
+  );
+  const c = client(fetch);
+  await c.explain(DECISION, "review");
+  assert.equal(await c.status(), false);
+  assert.equal(c.isUnavailable(), true);
+});

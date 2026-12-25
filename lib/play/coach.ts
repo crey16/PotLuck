@@ -68,7 +68,10 @@ export interface CoachClient {
   explain(decisionId: string, mode: CoachMode): Promise<ExplainOutcome>;
   /** Whether to draw any coach UI. False on every failure; never throws. */
   status(): Promise<boolean>;
-  /** True once any explain call came back unavailable (503/401/no session). */
+  /**
+   * True once an explain call came back unavailable (503/401/no session),
+   * until the next `status()` that resolves true clears it.
+   */
   isUnavailable(): boolean;
 }
 
@@ -117,8 +120,8 @@ export function createCoachClient(deps: CoachClientDeps = {}): CoachClient {
   // timeouts, every timeout is a 503, and a 503 hides the coach. So calls
   // queue behind each other on one promise chain.
   let tail: Promise<unknown> = Promise.resolve();
-  // Once the server says unavailable, it stays unavailable for this page:
-  // queued and later calls answer without touching the network.
+  // Once the server says unavailable, queued and later calls answer without
+  // touching the network — until a status check says the coach is back.
   let unavailable = false;
   // Explanations are immutable server-side (cached by decision and mode), so
   // an ok answer can be reused for the page's lifetime. Failures are not
@@ -200,9 +203,18 @@ export function createCoachClient(deps: CoachClientDeps = {}): CoachClient {
 
   function status(): Promise<boolean> {
     if (!statusInFlight) {
-      statusInFlight = fetchStatus().finally(() => {
-        statusInFlight = null;
-      });
+      statusInFlight = fetchStatus()
+        .then((available) => {
+          // The latch means "unavailable since the last positive check". A
+          // client outlives the page that tripped it (client-side navigation
+          // keeps the module alive), so a recovered engine must reopen it —
+          // otherwise the next mount draws a button that answers nothing.
+          if (available) unavailable = false;
+          return available;
+        })
+        .finally(() => {
+          statusInFlight = null;
+        });
     }
     return statusInFlight;
   }
