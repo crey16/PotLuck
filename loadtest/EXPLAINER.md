@@ -127,10 +127,21 @@ identity provider is a stand-in. No API code changed.
 
 ## Issue #45 (solve-file cache)
 
-`load_solve` caches only 6 solve files per process. The plan was to run
-`play` twice — fixture over 6 flops (`node fixtures/build-play-fixture.mjs`)
-vs all 25 (`--flops 25`) — and compare decision p95, as evidence for #45.
-**Not measured yet.** It is an optional, clearly labelled extra after the #21 run, not part of it.
+`load_solve` used to cache only 6 solve files per process, and the #21
+fixture used exactly those 6 flops, so the #21 `play` run was all cache hits.
+#45 sized the cache to hold the whole pack (`maxsize=32`, ~95 MiB per pod for
+25 flops) and added what the comparison needs:
+
+- `fixtures/play-hands-25.json`, every flop in the pack. It is the realistic
+  load; the 6-flop `play-hands.json` stays as the warm-cache control.
+- `run.sh` records the fixture (`play_fixture` in `summary.meta.json`, shown
+  in the report header).
+- `prom-export.mjs` saves `process_resident_memory_bytes` per pod, and the
+  report adds a **Max RSS/pod (MiB)** column.
+
+**Before/after not measured yet.** The window runs `play` on the 25-flop
+fixture against `main`'s image (cache 6), then against #45's (cache 32).
+See #45's Plan for the success criteria.
 
 ## Pieces added for the measured run, and why
 

@@ -338,6 +338,7 @@ export function writeReport(summaryPath, { out, title: titleOverride } = {}) {
     meta.think_s !== undefined && meta.profile !== "rate" ? `${meta.think_s}s think time` : null,
     meta.p95_ms ? `p95 < ${meta.p95_ms} ms` : null,
     meta.error_rate !== undefined ? `errors < ${pct(Number(meta.error_rate))}` : null,
+    meta.play_fixture ? `fixture \`${meta.play_fixture}\`` : null,
     meta.git_sha ? `commit \`${meta.git_sha}\`` : null,
   ].filter(Boolean);
 

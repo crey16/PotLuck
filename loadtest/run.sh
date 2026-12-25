@@ -43,37 +43,12 @@ k6 run --summary-export "$summary" "$here/scenarios/$scenario.js"
 status=$?
 ended="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
 
-# Metadata the report needs (RPS per step, run window for PromQL). Built with
-# node so values are JSON-escaped; TOKEN/TOKENS_FILE contents never go in.
+# Metadata the report needs (RPS per step, run window for PromQL, which play
+# fixture). results/meta.mjs JSON-escapes values; TOKEN/TOKENS_FILE contents
+# never go in.
 SCENARIO="$scenario" STARTED="$started" ENDED="$ended" EXIT_STATUS="$status" \
 GIT_SHA="$(git -C "$here" rev-parse --short HEAD 2>/dev/null || echo unknown)" \
-node -e '
-  const e = process.env;
-  const num = (v, d) => (v === undefined || v === "" ? d : Number(v));
-  const meta = {
-    scenario: e.SCENARIO + (e.SCENARIO === "health" && e.HEALTH_DB === "1" ? "+db" : ""),
-    label: e.LABEL || null,
-    base_url: e.BASE_URL,
-    profile: e.PROFILE || "vus",
-    levels: (e.LEVELS || "5,10,20,40").split(",").map(Number),
-    step_s: num(e.STEP_S, 60),
-    gap_s: num(e.GAP_S, 5),
-    think_s: num(e.THINK_S, 1),
-    p95_ms: num(e.P95_MS, 500),
-    p99_ms: num(e.P99_MS, 0),
-    error_rate: num(e.ERROR_RATE, 0.01),
-    started_at: e.STARTED,
-    ended_at: e.ENDED,
-    k6_exit_status: Number(e.EXIT_STATUS),
-    git_sha: e.GIT_SHA,
-    command: ["BASE_URL", "PROFILE", "LEVELS", "STEP_S", "GAP_S", "THINK_S", "P95_MS", "P99_MS", "ERROR_RATE", "HEALTH_DB"]
-      .filter((k) => e[k] !== undefined && e[k] !== "")
-      .map((k) => `${k}=${e[k]}`)
-      .concat([`loadtest/run.sh ${e.SCENARIO}`])
-      .join(" "),
-  };
-  require("fs").writeFileSync(process.argv[1], JSON.stringify(meta, null, 2) + "\n");
-' "$out/summary.meta.json"
+node "$here/results/meta.mjs" "$out/summary.meta.json"
 
 if [[ -s "$summary" ]]; then
   node "$here/results/report.mjs" "$summary"

@@ -18,8 +18,11 @@
 // The decision is the heaviest write in the API: profile lock, session and
 // hand locks (in that global order), pack lookup + grading in Python, an
 // attempts row, skill_stats, daily activity, XP, the decision row and one
-// row per available action. Solve files are cached per process with
-// lru_cache(maxsize=6); see the fixture script's --flops note.
+// row per available action. api/play_solver.py caches parsed solve files
+// per process, sized to hold the whole pack (#45). The default fixture
+// (6 flops) is the warm-cache control; PLAY_FIXTURE=../fixtures/play-hands-25.json
+// spreads hands over all 25 flops, the realistic load. run.sh records which
+// one a run used (summary.meta.json `play_fixture`, shown in the report).
 //
 // What it does not represent:
 //   - Downloading the solve pack (static files from the web tier / CDN).

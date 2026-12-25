@@ -246,3 +246,16 @@ test("the report's PromQL block lists the RSS query", () => {
     readFileSync(join(dir, "summary.md"), "utf8").includes('max by (pod) (process_resident_memory_bytes{job="potluck-api"})'),
   );
 });
+
+test("the report header names the play fixture when the run recorded one (#45)", () => {
+  const { dir, path } = fixture(summary(), { ...META, scenario: "play", play_fixture: "../fixtures/play-hands-25.json" });
+  writeReport(path);
+  const header = readFileSync(join(dir, "summary.md"), "utf8").split("\n").find((l) => l.startsWith("**SMOKE"));
+  assert.match(header, / · fixture `\.\.\/fixtures\/play-hands-25\.json`/);
+});
+
+test("no play_fixture in the meta: no fixture in the header", () => {
+  const { dir, path } = fixture(summary());
+  writeReport(path);
+  assert.doesNotMatch(readFileSync(join(dir, "summary.md"), "utf8"), /fixture `/);
+});
