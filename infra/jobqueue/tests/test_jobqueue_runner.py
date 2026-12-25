@@ -3,7 +3,6 @@ root-ev), so exit codes, missing files and timeouts are exercised for real."""
 
 from __future__ import annotations
 
-from collections import deque
 
 import pytest
 
