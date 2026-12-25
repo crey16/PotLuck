@@ -56,7 +56,8 @@ function fixture(sum, meta = META) {
   return { dir, path };
 }
 
-const rowOf = (md, lvl) => md.split("\n").find((line) => line.startsWith(`| ${lvl} |`)).split(" | ");
+const rowOf = (md, lvl) =>
+  md.split("\n").find((line) => line.startsWith(`| ${lvl} |`)).replace(/ \|$/, "").split(" | ");
 
 test("p50 is med, p95/p99 are p(95)/p(99), error is value×100 to 2dp, RPS is count/step_s", () => {
   const run = parseSummary(fixture(summary()).path);
@@ -134,4 +135,56 @@ test("importing the module has no side effects (no argv parsing, no exit)", asyn
   // Reaching this test at all proves the import did not process.exit(2).
   const mod = await import("./report.mjs");
   assert.equal(typeof mod.writeReport, "function");
+});
+
+// ---------------------------------------------------------------------------
+// T4: replicas (min→max) per level, from hpa.tsv or prometheus.json.
+
+const T0 = Date.parse(META.started_at) / 1000;
+const iso = (t) => new Date(t * 1000).toISOString().replace(/\.\d{3}Z$/, "Z");
+// Levels: c10 [T0, T0+180], c25 [T0+210, T0+390], c50 [T0+420, T0+600].
+const HPA_TSV = [
+  "utc_iso\tcurrent_replicas\tdesired_replicas\tcpu_utilization_pct\tready_api_pods",
+  `${iso(T0 + 5)}\t1\t1\t20\t1`,
+  `${iso(T0 + 100)}\t2\t3\t140\t1`,
+  `${iso(T0 + 170)}\t3\t3\t90\t3`,
+  `${iso(T0 + 200)}\tNA\tNA\tNA\tNA`, // in the gap, and NA: ignored
+  `${iso(T0 + 300)}\t4\t4\t95\t4`,
+  `${iso(T0 + 380)}\t4\t4\t99\t4`,
+  "",
+].join("\n");
+
+test("replicas column: min→max of current_replicas per level window, from hpa.tsv", () => {
+  const { dir, path } = fixture(summary());
+  writeFileSync(join(dir, "hpa.tsv"), HPA_TSV);
+  const run = parseSummary(path);
+  const md = table(run, "all");
+  assert.match(md.split("\n")[0], /Replicas \(min→max\)/);
+  assert.equal(rowOf(md, 10)[9], "1→3");
+  assert.equal(rowOf(md, 25)[9], "4");
+  assert.equal(rowOf(md, 50)[9].replace(/ \|$/, ""), "—");
+  writeReport(path);
+  assert.match(readFileSync(join(dir, "summary.md"), "utf8"), /Replicas from `hpa\.tsv`/);
+});
+
+test("replicas column falls back to prometheus.json when there is no hpa.tsv", () => {
+  const { dir, path } = fixture(summary());
+  const prom = {
+    series: {
+      hpa_current_replicas: { result: [{ metric: {}, values: [[T0 + 15, "1"], [T0 + 150, "2"], [T0 + 450, "4"]] }] },
+    },
+  };
+  writeFileSync(join(dir, "prometheus.json"), JSON.stringify(prom));
+  const md = table(parseSummary(path), "all");
+  assert.equal(rowOf(md, 10)[9], "1→2");
+  assert.equal(rowOf(md, 25)[9], "—");
+  assert.equal(rowOf(md, 50)[9].replace(/ \|$/, ""), "4");
+});
+
+test("no hpa.tsv / prometheus.json (or no meta): no replicas column", () => {
+  const md = table(parseSummary(fixture(summary()).path), "all");
+  assert.doesNotMatch(md, /Replicas/);
+  const { dir, path } = fixture(summary(), null);
+  writeFileSync(join(dir, "hpa.tsv"), HPA_TSV);
+  assert.doesNotMatch(table(parseSummary(path), "all"), /Replicas/);
 });

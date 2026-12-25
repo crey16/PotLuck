@@ -20,6 +20,7 @@
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { basename, dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
+import { levelWindows, replicasByLevel, samplesFromHpaTsv, samplesFromPrometheus } from "./windows.mjs";
 
 const STEP_RE = /^(http_req_duration|http_req_failed|http_reqs|iterations)\{scenario:c(\d+)(?:,ep:([a-z_]+))?\}$/;
 
@@ -46,7 +47,32 @@ export function parseSummary(path) {
     );
   }
   const rows = [...levels.values()].sort((a, b) => a.level - b.level);
-  return { path, meta, primary, rows, checks: summary.metrics.checks, failed: summary.metrics.http_req_failed };
+  const replicas = loadReplicas(dirname(path), meta);
+  return { path, meta, primary, rows, replicas, checks: summary.metrics.checks, failed: summary.metrics.http_req_failed };
+}
+
+// HPA scaling per level, when hpa-log.sh's hpa.tsv (5s resolution, preferred)
+// or prom-export.mjs's prometheus.json (15s) sits next to the summary. Needs
+// the meta file for the level windows. null = no column.
+function loadReplicas(dir, meta) {
+  if (!meta.started_at || !meta.levels) return null;
+  const windows = levelWindows(meta);
+  const tsv = join(dir, "hpa.tsv");
+  if (existsSync(tsv)) {
+    return { source: "hpa.tsv", byLevel: replicasByLevel(windows, samplesFromHpaTsv(readFileSync(tsv, "utf8"))) };
+  }
+  const prom = join(dir, "prometheus.json");
+  if (existsSync(prom)) {
+    const data = JSON.parse(readFileSync(prom, "utf8"));
+    return { source: "prometheus.json", byLevel: replicasByLevel(windows, samplesFromPrometheus(data)) };
+  }
+  return null;
+}
+
+function replicasCell(run, level) {
+  const r = run.replicas.byLevel.get(level);
+  if (!r) return "—";
+  return r.min === r.max ? String(r.min) : `${r.min}→${r.max}`;
 }
 
 const ms = (value) => (value === undefined || value === null ? "—" : value < 10 ? value.toFixed(2) : value.toFixed(0));
@@ -76,8 +102,13 @@ function rowCells(row, which, stepS) {
 export function table(run, which) {
   const unit = run.meta.profile === "rate" ? "Arrival rate (it/s)" : "Concurrent VUs";
   const header = [unit, "Requests", "RPS", "p50 ms", "p95 ms", "p99 ms", "max ms", "Error rate", "Thresholds"];
+  if (run.replicas) header.push("Replicas (min→max)");
   const lines = [`| ${header.join(" | ")} |`, `|${header.map(() => "---").join("|")}|`];
-  for (const row of run.rows) lines.push(`| ${rowCells(row, which, run.meta.step_s).join(" | ")} |`);
+  for (const row of run.rows) {
+    const cells = rowCells(row, which, run.meta.step_s);
+    if (run.replicas) cells.push(replicasCell(run, row.level));
+    lines.push(`| ${cells.join(" | ")} |`);
+  }
   return lines.join("\n");
 }
 
@@ -289,7 +320,12 @@ export function writeReport(summaryPath, { out, title: titleOverride } = {}) {
     (meta.command ? `\`\`\`sh\n${meta.command}\n\`\`\`\n\n` : "") +
     `### All requests\n\n${table(run, "all")}\n\n${knee(run, "all")}\n\n![latency](${svgAll})\n` +
     primaryBlock +
-    `\n${RPS_NOTE}\n` +
+    `\n${RPS_NOTE}` +
+    (run.replicas
+      ? ` Replicas from \`${run.replicas.source}\`: the api HPA's current replica count, lowest→highest ` +
+        "sampled inside each level's window (— means no sample in that window)."
+      : "") +
+    "\n" +
     `\nOverall checks: ${pct(run.checks?.value)} passed; overall error rate ${pct(run.failed?.value)}.\n\n` +
     promql(run);
   const mdPath = join(outDir, `${stem}.md`);
