@@ -205,17 +205,30 @@ def test_real_solver_version_is_computed_from_this_repo():
 GIB = 1024**3
 MAC = {"JOBQUEUE_RAM_BYTES": str(48 * GIB), "JOBQUEUE_CORES": "12"}
 MAC_LINE = "concurrency: 3 workers x 4 threads (RAM 48.0 GiB - reserve 8.0 GiB) / 11.2 GiB per solve; 12 cores"
+# The default since the 2026-12-25 measurement (PROFILING.md §8): one solve with every core.
+MAC_DEFAULT_LINE = ("concurrency: 1 workers x 12 threads; RAM would allow up to 3 "
+                    "((RAM 48.0 GiB - reserve 8.0 GiB) / 11.2 GiB per solve, --workers auto); 12 cores")
 
 
 def _env_threads(path: Path) -> list[str]:
     return [line.split()[1] for line in path.read_text().splitlines()]
 
 
+def test_work_default_is_one_worker_with_every_core(batch, tmp_path):
+    b = batch
+    cli("enqueue", "--schema", b["schema"], *b["plan"], env=b["env"])
+    env_log = tmp_path / "env.log"
+    proc = work(b, env={**MAC, "STUB_ROOT_EV_ENV_LOG": str(env_log), "RAYON_NUM_THREADS": "3"})
+    assert MAC_DEFAULT_LINE in proc.stdout
+    threads = _env_threads(env_log)
+    assert len(threads) == 10 and set(threads) == {"12"}
+
+
 def test_work_auto_runs_as_many_workers_as_ram_allows_with_threads_split(batch, tmp_path):
     b = batch
     cli("enqueue", "--schema", b["schema"], *b["plan"], env=b["env"])
     env_log = tmp_path / "env.log"
-    proc = work(b, env={**MAC, "STUB_ROOT_EV_ENV_LOG": str(env_log), "RAYON_NUM_THREADS": "12"})
+    proc = work(b, "--workers", "auto", env={**MAC, "STUB_ROOT_EV_ENV_LOG": str(env_log), "RAYON_NUM_THREADS": "12"})
     assert MAC_LINE in proc.stdout
     threads = _env_threads(env_log)
     assert len(threads) == 10 and set(threads) == {"4"}
@@ -261,21 +274,27 @@ def _plan_for(argv: list[str], env: dict):
     return plan_work_concurrency(args, env)
 
 
-def test_concurrency_defaults_from_detected_values():
+def test_concurrency_default_is_one_worker_with_every_core():
     c = _plan_for([], MAC)
+    assert (c.workers, c.threads, c.cap) == (1, 12, 3)
+    assert c.summary() == MAC_DEFAULT_LINE
+
+
+def test_concurrency_auto_is_the_ram_derived_maximum():
+    c = _plan_for(["--workers", "auto"], MAC)
     assert (c.workers, c.threads, c.cap) == (3, 4, 3)
     assert c.summary() == MAC_LINE
 
 
 def test_concurrency_env_overrides_the_defaults():
-    c = _plan_for([], {**MAC, "JOBQUEUE_SOLVE_GB": "1", "JOBQUEUE_RESERVE_GB": "0",
+    c = _plan_for(["--workers", "auto"], {**MAC, "JOBQUEUE_SOLVE_GB": "1", "JOBQUEUE_RESERVE_GB": "0",
                        "JOBQUEUE_THREADS_PER_WORKER": "2"})
     assert (c.workers, c.threads, c.cap) == (48, 2, 48)
 
 
 def test_concurrency_flags_beat_env():
     env = {**MAC, "JOBQUEUE_SOLVE_GB": "1", "JOBQUEUE_RESERVE_GB": "0", "JOBQUEUE_THREADS_PER_WORKER": "2"}
-    c = _plan_for(["--solve-gb", "20", "--reserve-gb", "4", "--threads-per-worker", "5"], env)
+    c = _plan_for(["--workers", "auto", "--solve-gb", "20", "--reserve-gb", "4", "--threads-per-worker", "5"], env)
     assert (c.workers, c.threads, c.cap) == (2, 5, 2)
 
 
@@ -294,3 +313,11 @@ def test_work_help_says_gib():
     sub = build_parser()._subparsers._group_actions[0].choices["work"]
     text = sub.format_help()
     assert "GiB" in text and "--threads-per-worker" in text and "auto" in text
+
+
+def test_work_help_says_the_default_is_one_worker_and_auto_is_a_maximum():
+    from infra.jobqueue.cli import build_parser
+
+    sub = build_parser()._subparsers._group_actions[0].choices["work"]
+    text = " ".join(sub.format_help().split())
+    assert "default 1" in text and "maximum" in text and "PROFILING.md" in text

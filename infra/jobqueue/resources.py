@@ -202,6 +202,15 @@ class Concurrency:
 
     def summary(self) -> str:
         ram = f"RAM {gib(self.ram_bytes)}" if self.ram_bytes else "RAM unknown"
+        if self.workers < self.cap:
+            # Fewer workers than RAM allows (the default is 1, PROFILING.md §8):
+            # the RAM formula is the ceiling, not the decision, so say so.
+            return (
+                f"concurrency: {self.workers} workers x {self.threads} threads; "
+                f"RAM would allow up to {self.cap} "
+                f"(({ram} - reserve {gib(self.reserve_bytes)}) / {gib(self.solve_bytes)} per solve, "
+                f"--workers auto); {self.cores} cores"
+            )
         return (
             f"concurrency: {self.workers} workers x {self.threads} threads "
             f"({ram} - reserve {gib(self.reserve_bytes)}) / {gib(self.solve_bytes)} per solve; "
