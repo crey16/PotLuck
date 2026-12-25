@@ -33,6 +33,10 @@ spec:
       containers:
         - name: issuer
           image: potluck-api
+          # Imported into k3d, never pulled. Explicit, because a Deployment
+          # first applied with a :latest image keeps the server-defaulted
+          # `Always` even after the tag is fixed.
+          imagePullPolicy: IfNotPresent
           command: ["python", "-m", "http.server", "8080", "--directory", "/srv", "--bind", "0.0.0.0"]
           ports:
             - name: http
