@@ -25,6 +25,14 @@ resources:
   - ../../deploy/k8s/overlays/local
   - issuer.yaml
 
+# The base overlay's `images:` rewrite only applies to ITS resources, so
+# issuer.yaml's bare `potluck-api` would otherwise resolve to `:latest`, which
+# is never imported into the cluster (ImagePullBackOff). Same tag as the api.
+images:
+  - name: potluck-api
+    newName: potluck-api
+    newTag: k8s-local
+
 patches:
   - target:
       kind: Deployment
