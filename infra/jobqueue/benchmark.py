@@ -13,8 +13,13 @@ what it can:
 * holds a ``caffeinate -i`` assertion for its whole run (macOS), so the
   machine cannot idle-sleep mid-arm;
 * before each arm, waits up to ``--load-wait`` seconds for the 1-minute load
-  average to fall below ``--load-threshold``; if it never does, the arm still
-  runs but is marked CONTAMINATED and left out of the means;
+  average to fall below ``--max-load`` (default 2.0); if it never does, the
+  arm still runs but is marked CONTAMINATED and left out of the clean-only
+  means. A machine whose idle load is above 2 (the owner's Mac idles at 3-5
+  with Docker and desktop apps running) can pass e.g. ``--max-load 6``;
+* the summary always also reports each arm's MEDIAN over every completed
+  run, contaminated or not, so a run where nothing was clean still has a
+  number (the 2026-12-25 run, PROFILING.md §8);
 * samples load average and swap every ``--sample-interval`` seconds, and
   reads ``vm_stat`` swapouts before and after each arm.
 
@@ -35,6 +40,8 @@ Workloads (see PARALLELISM.md, "How it was measured"):
 
 Output: ``solver/benches/results/queue-<UTC time>[-production].json`` and a
 markdown table on stdout. Report numbers only from committed result files.
+``--summarize FILE`` re-prints the table for an existing results file (with
+this version's summary columns) without running or rewriting anything.
 """
 
 from __future__ import annotations
@@ -118,6 +125,11 @@ def gate(load1: float, power: str, threshold: float, allow_battery: bool = False
     if load1 >= threshold:
         return False, f"1-minute load average {load1:.2f} >= {threshold:.2f}"
     return True, ""
+
+
+def median(xs: Sequence[float]) -> Optional[float]:
+    xs = [x for x in xs if x is not None]
+    return statistics.median(xs) if xs else None
 
 
 def mean_stdev(xs: Sequence[float]) -> tuple[Optional[float], Optional[float]]:
@@ -391,23 +403,31 @@ def execute_run(run: Run, w: Workload, binary: Path, dsn: str, opts) -> dict:
     }
 
 
-def summarize(w: Workload, runs: list[dict]) -> list[dict]:
+def summarize(arms: Sequence[Arm], runs: list[dict]) -> list[dict]:
+    """Per arm: clean-only mean ± sd (the headline when the machine was quiet),
+    plus the median over EVERY completed run, contaminated or not. The median
+    is there so a run on a machine that never got quiet still says something;
+    it shrugs off a single load spike that a mean would not."""
     out = []
-    for arm in w.arms:
+    for arm in arms:
         mine = [r for r in runs if r["arm"] == arm.label]
-        clean = [r for r in mine if not r["contaminated"] and r["exit_code"] == 0 and r["flops_per_hour"]]
+        completed = [r for r in mine if r["exit_code"] == 0 and r["flops_per_hour"]]
+        clean = [r for r in completed if not r["contaminated"]]
         fph = mean_stdev([r["flops_per_hour"] for r in clean])
         mk = mean_stdev([r["makespan_s"] for r in clean])
         rss = [r["peak_rss_bytes_max"] for r in mine if r["peak_rss_bytes_max"]]
         out.append({
             "arm": arm.label,
             "runs": len(mine),
+            "completed_runs": len(completed),
             "clean_runs": len(clean),
             "contaminated_runs": sum(r["contaminated"] for r in mine),
             "flops_per_hour_mean": fph[0],
             "flops_per_hour_stdev": fph[1],
             "makespan_s_mean": mk[0],
             "makespan_s_stdev": mk[1],
+            "flops_per_hour_median_all": median([r["flops_per_hour"] for r in completed]),
+            "makespan_s_median_all": median([r["makespan_s"] for r in completed]),
             "peak_rss_bytes_max": max(rss) if rss else None,
             "swapouts_delta_max": max((r["swapouts_delta"] or 0 for r in mine), default=None),
         })
@@ -420,8 +440,10 @@ def _fmt(x, nd=1, suffix=""):
 
 def markdown_table(summary: list[dict]) -> str:
     lines = [
-        "| arm | clean runs | flops/hour (mean ± sd) | makespan s (mean ± sd) | peak RSS/solve | swapouts | contaminated |",
-        "|---|---|---|---|---|---|---|",
+        "| arm | clean runs | flops/hour, clean (mean ± sd) | makespan s, clean (mean ± sd) "
+        "| flops/hour, all runs (median) | makespan s, all runs (median) "
+        "| peak RSS/solve | swapouts | contaminated |",
+        "|---|---|---|---|---|---|---|---|---|",
     ]
     for s in summary:
         rss = s["peak_rss_bytes_max"]
@@ -429,6 +451,8 @@ def markdown_table(summary: list[dict]) -> str:
             f"| {s['arm']} | {s['clean_runs']}/{s['runs']} "
             f"| {_fmt(s['flops_per_hour_mean'])} ± {_fmt(s['flops_per_hour_stdev'])} "
             f"| {_fmt(s['makespan_s_mean'])} ± {_fmt(s['makespan_s_stdev'])} "
+            f"| {_fmt(s.get('flops_per_hour_median_all'))} ({s.get('completed_runs', '-')}) "
+            f"| {_fmt(s.get('makespan_s_median_all'))} "
             f"| {_fmt(rss / 1024**3 if rss else None, 2, ' GiB')} "
             f"| {s['swapouts_delta_max'] if s['swapouts_delta_max'] is not None else '-'} "
             f"| {s['contaminated_runs']} |"
@@ -437,6 +461,27 @@ def markdown_table(summary: list[dict]) -> str:
 
 
 # --- entry point ---------------------------------------------------------------------------
+
+
+def _positive_float(text: str) -> float:
+    try:
+        v = float(text)
+    except ValueError:
+        raise argparse.ArgumentTypeError(f"expected a number, got {text!r}") from None
+    if not v > 0:
+        raise argparse.ArgumentTypeError("must be greater than 0")
+    return v
+
+
+def summarize_file(path: Path) -> int:
+    """Re-print the table for a committed results file. Arms come from the
+    runs themselves, in workers order, so files from any core count work."""
+    doc = json.loads(Path(path).read_text())
+    runs = doc.get("runs", [])
+    arms = sorted({Arm(r["workers"], r["threads"]) for r in runs}, key=lambda a: (a.workers, a.threads))
+    print(f"{path}: workload {doc.get('workload', '?')}, {len(runs)} runs")
+    print(markdown_table(summarize(arms, runs)))
+    return 0
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -449,16 +494,25 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--binary", default=str(DEFAULT_BINARY), help="root-ev executable")
     p.add_argument("--dsn", help="queue Postgres (default $JOBQUEUE_DSN); a schema per run is made and dropped")
     p.add_argument("--reps", type=int, help="override the workload's repetition count")
-    p.add_argument("--load-threshold", type=float, default=2.0, help="1-minute load average to wait for")
+    p.add_argument("--max-load", "--load-threshold", dest="load_threshold", type=_positive_float, default=2.0,
+                   metavar="LOAD",
+                   help="before each arm, wait for the 1-minute load average to fall below this (default 2.0). "
+                        "Absolute, not relative to the load at start: a baseline taken at start would quietly "
+                        "accept whatever was already running. Raise it on a machine that idles higher "
+                        "(e.g. --max-load 6 on a Mac idling at 3-5 with Docker up), and record why.")
     p.add_argument("--load-wait", type=float, default=900.0, help="seconds to wait for it before each arm")
     p.add_argument("--sample-interval", type=float, default=10.0, help="load/swap sampling period, seconds")
     p.add_argument("--results-dir", default=str(DEFAULT_RESULTS))
     p.add_argument("--work-root", help="where per-run out/scratch dirs go (default: a new temp dir)")
+    p.add_argument("--summarize", metavar="FILE",
+                   help="print the summary table for an existing results JSON and exit (runs and writes nothing)")
     return p
 
 
 def main(argv: Optional[Sequence[str]] = None) -> int:
     args = build_parser().parse_args(argv)
+    if args.summarize:
+        return summarize_file(Path(args.summarize))
     cores = usable_cores()
     w = workload("B" if args.production else "A", cores)
     stamp = time.strftime("%Y%m%dT%H%M%SZ", time.gmtime())
@@ -533,7 +587,7 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
             caffeinate.terminate()
     doc["end_utc"] = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
     doc["runs"] = results
-    doc["summary"] = summarize(w, results)
+    doc["summary"] = summarize(w.arms, results)
     results_path.parent.mkdir(parents=True, exist_ok=True)
     results_path.write_text(json.dumps(doc, indent=2) + "\n")
     print()

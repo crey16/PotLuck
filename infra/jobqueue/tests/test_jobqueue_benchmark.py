@@ -15,12 +15,16 @@ from infra.jobqueue.benchmark import (
     arm_order,
     flops_per_hour,
     gate,
+    build_parser,
     main,
+    markdown_table,
     mean_stdev,
+    median,
     parse_pmset,
     parse_swapusage_mib,
     parse_vm_stat_swapouts,
     plan_runs,
+    summarize,
     workload,
 )
 from infra.jobqueue.tests.conftest import PG_DSN
@@ -183,3 +187,80 @@ def test_smoke_run_with_the_stub_writes_a_results_file(tmp_path, capsys, monkeyp
         names = [r["schema"] for r in doc["runs"]]
         left = conn.execute("SELECT nspname FROM pg_namespace WHERE nspname = ANY(%s)", (names,)).fetchall()
     assert left == []
+
+
+# --- --max-load and the all-runs median (2026-12-25 run: every arm contaminated) -----
+
+
+def test_max_load_defaults_to_2_and_can_be_raised():
+    assert build_parser().parse_args([]).load_threshold == 2.0
+    assert build_parser().parse_args(["--max-load", "6"]).load_threshold == 6.0
+    # the old spelling still works
+    assert build_parser().parse_args(["--load-threshold", "3.5"]).load_threshold == 3.5
+
+
+def test_max_load_must_be_positive():
+    for bad in ["0", "-1", "lots"]:
+        with pytest.raises(SystemExit):
+            build_parser().parse_args(["--max-load", bad])
+
+
+def test_dry_run_reports_the_max_load(tmp_path, capsys, monkeypatch):
+    monkeypatch.setenv("JOBQUEUE_CORES", "12")
+    rc = main(["--dry-run", "--allow-battery", "--max-load", "6", "--results-dir", str(tmp_path / "r"),
+               "--work-root", str(tmp_path / "w")])
+    assert rc == 0
+    assert "load < 6" in capsys.readouterr().out
+
+
+def test_median():
+    assert median([]) is None
+    assert median([3.0]) == 3.0
+    assert median([96.5, 94.1, 264.5]) == 96.5
+    assert median([1.0, 2.0, 3.0, 4.0]) == 2.5
+
+
+def _run(arm, makespan, contaminated=True, exit_code=0, solved=8):
+    w, t = (int(x) for x in arm.split("x"))
+    return {"arm": arm, "workers": w, "threads": t, "makespan_s": makespan, "contaminated": contaminated,
+            "exit_code": exit_code, "flops_solved": solved,
+            "flops_per_hour": flops_per_hour(solved, makespan) if solved == 8 else None,
+            "peak_rss_bytes_max": 680_000_000, "swapouts_delta": 0}
+
+
+def test_summary_reports_an_all_runs_median_when_nothing_is_clean():
+    runs = [_run("1x12", 96.5), _run("1x12", 94.1), _run("1x12", 264.5),
+            _run("2x6", 101.3), _run("2x6", 102.3), _run("2x6", 204.9, exit_code=1)]
+    s = {row["arm"]: row for row in summarize([Arm(1, 12), Arm(2, 6)], runs)}
+    assert s["1x12"]["clean_runs"] == 0 and s["1x12"]["makespan_s_mean"] is None
+    assert s["1x12"]["makespan_s_median_all"] == 96.5
+    assert s["1x12"]["flops_per_hour_median_all"] == pytest.approx(8 * 3600 / 96.5)
+    # a failed run is never averaged, contaminated or not
+    assert s["2x6"]["completed_runs"] == 2
+    assert s["2x6"]["makespan_s_median_all"] == pytest.approx(101.8)
+
+
+def test_summary_keeps_clean_only_stats_beside_the_all_runs_median():
+    runs = [_run("1x12", 90.0, contaminated=False), _run("1x12", 100.0, contaminated=False),
+            _run("1x12", 300.0, contaminated=True)]
+    (row,) = summarize([Arm(1, 12)], runs)
+    assert row["clean_runs"] == 2 and row["makespan_s_mean"] == 95.0
+    assert row["makespan_s_median_all"] == 100.0
+
+
+def test_table_shows_the_all_runs_median_when_nothing_is_clean():
+    runs = [_run("1x12", 96.5), _run("1x12", 94.1), _run("1x12", 264.5)]
+    table = markdown_table(summarize([Arm(1, 12)], runs))
+    assert "all runs" in table and "median" in table
+    row = table.splitlines()[-1]
+    assert "| 0/3 |" in row and "96.5" in row and "298.4" in row
+
+
+def test_summarize_an_existing_results_file(tmp_path, capsys):
+    doc = {"workload": "A", "runs": [_run("1x12", 96.5), _run("2x6", 101.3)]}
+    path = tmp_path / "queue-x.json"
+    path.write_text(json.dumps(doc))
+    assert main(["--summarize", str(path)]) == 0
+    out = capsys.readouterr().out
+    assert "1x12" in out and "2x6" in out and "96.5" in out
+    assert json.loads(path.read_text()) == doc  # the committed file is never rewritten
