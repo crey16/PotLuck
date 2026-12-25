@@ -64,6 +64,10 @@ on the client side, in Docker's port forwarding.
 [`decision` only](runs/20261225T064829Z-play/summary.decision.latency.svg) ·
 [replicas](runs/20261225T064829Z-play/replicas.svg)
 
+This run used the 6-flop fixture, which fit the old 6-entry solve cache, so
+every lookup was a hit. For all 25 flops, see
+[play cache: before/after (#45)](#play-cache-beforeafter-45).
+
 All requests:
 
 | VUs | Requests | RPS | p50 ms | p95 ms | p99 ms | Error rate | Replicas (min→max) |
@@ -72,6 +76,89 @@ All requests:
 | 25 | 6905 | 38.4 | 13 | 27 | 39 | 0.00% | 1→2 |
 | 50 | 13776 | 76.5 | 12 | 28 | 46 | 0.00% | 2→4 |
 | 100 | 27547 | 153.0 | 12 | 29 | 46 | 0.00% | 4 |
+
+## play cache: before/after (#45)
+
+`load_solve` used to keep only 6 parsed solve files per pod, and the #21
+`play` run used exactly those 6 flops, so it never missed. #45 sized the
+cache to the whole pack (`maxsize=32`). These runs replay `play` over **all 25
+flops** (`fixtures/play-hands-25.json`) against both images, back to back, in
+one window on 2026-12-25, with the #21 settings (10/25/50/100 VUs, 180 s each,
+1 s think time, HPA 1–4) and the api pods restarted before each run.
+
+| Run | API image | Fixture | Directory |
+|---|---|---|---|
+| B (before) | `main` @ `7238648`, cache 6 (tag `potluck-api:k45-before-cache6`) | 25 flops | [`20261225T182022Z-play`](runs/20261225T182022Z-play/summary.md) |
+| A (after) | #71 @ `5a98c73`, cache 32 (tag `potluck-api:k45-after-cache32`) | 25 flops | [`20261225T183606Z-play`](runs/20261225T183606Z-play/summary.md) |
+| C (control) | same as A | 6 flops (`play-hands.json`) | [`20261225T185234Z-play`](runs/20261225T185234Z-play/summary.md) |
+
+`decision` requests (`POST /api/play/hands/{id}/decisions`), client-side (k6),
+in ms. Max RSS is the highest `process_resident_memory_bytes` of any api pod
+inside the level's window.
+
+| VUs | B p50 / p95 / p99 | A p50 / p95 / p99 | p95 A − B | C p50 / p95 / p99 | Max RSS/pod B → A (C) | Errors B / A / C |
+|---|---|---|---|---|---|---|
+| 10 | 17 / 43 / 61 | 13 / 27 / 33 | **−16** | 15 / 28 / 46 | 123 → 188 (108) MiB | 0.00% / 0.00% / 0.00% |
+| 25 | 14 / 50 / 96 | 14 / 29 / 41 | **−21** | 15 / 28 / 39 | 129 → 192 (109) MiB | 0.00% / 0.00% / 0.00% |
+| 50 | 13 / 72 / 156 | 12 / 33 / 67 | **−39** | 14 / 36 / 62 | 136 → 194 (111) MiB | 0.00% / 0.00% / 0.00% |
+| 100 | 18 / 79 / 277 | 12 / 31 / 54 | **−48** | 14 / 33 / 50 | 160 → 196 (112) MiB | 0.00% / 0.00% / 0.00% |
+
+All requests, p95: B 41 / 49 / 67 / 80 ms, A 26 / 28 / 32 / 30 ms, C 26 / 27
+/ 34 / 32 ms at 10 / 25 / 50 / 100 VUs.
+
+| Also recorded | B | A | C |
+|---|---|---|---|
+| Server-side decision p95, median of 15 s samples at 10/25/50/100 VUs (ms) | 42 / 47 / 49 / 46 | 25 / 32 / 37 / 35 | 24 / 25 / 36 / 39 |
+| Server-side decision p95, worst sample at 100 VUs (ms) | 239 | 64 | 70 |
+| Peak HPA CPU (% of the 100m request) | 315% | 141% | 144% |
+| Replicas | 1 → 4 (4 from the 25-VU level) | 1 → 4 | 1 → 4 |
+| Restarts / OOMKilled | 0 / 0 | 0 / 0 | 0 / 0 |
+| Load average (1/5/15 min) at start → end | 2.83 4.09 11.64 → 20.03 10.56 10.13 | 6.63 8.54 9.38 → 4.86 6.08 6.76 | 4.98 5.98 6.69 → 4.94 5.22 5.78 |
+
+**Verdict: the full cache wins at every level, by more than the Plan
+expected.** All three runs are valid per `verdict.mjs` (0 × 401/409, 0.00%
+errors). At 100 VUs the decision p95 drops from 79 to 31 ms (−48 ms), which
+is the #21 figure (31 ms) exactly, and the tail improves more (p99 277 → 54
+ms). With 25 flops and cache 32 the latency matches the 6-flop warm control
+(C) within 2–3 ms, so the remaining cost of a cold first miss per flop per pod
+is invisible at this resolution. The misses also cost CPU: the HPA read
+peaked at 315% with cache 6 against 141% with cache 32, and B reached 4
+replicas a level earlier. Research predicted "a few ms" of p95; the measured
+gap is larger because each miss holds the GIL for ~3.5 ms and requests queue
+behind it on a pod that already runs above its CPU request.
+
+**Memory:** the cache-32 pods peaked at **196 MiB** (Plan ceiling 256 MiB,
+limit 384Mi). B's pods sat at up to 160 MiB even though they hold only 6
+flops: about 4 MiB is allocated per miss, and the churn fragments the heap.
+C (6 flops cached) shows the live baseline at ~110 MiB. A's 196 MiB is above
+the pod's 128Mi memory **request**, so the follow-up from #45's Plan applies:
+raise `requests.memory` to 192Mi so the scheduler reserves what the pod uses.
+Not done here (no manifest changes in #45).
+
+Caveats specific to these runs, on top of the general ones below:
+
+- **B ended with a load-average spike** (1-min 20.0 at the end, after 2.8 at
+  the start). Something else on the laptop was busy during the 100-VU level
+  of B (`XProtectRemediatorAdload` was at ~80% CPU right after the run, and
+  other agents were running light jobs). It can only have hurt B's 100-VU
+  numbers; B is already ~20 ms worse than A at 10–25 VUs, when the load was
+  low, so the conclusion does not depend on that level.
+- **Same tooling for all three:** the loadtest harness ran from #71's head
+  `5a98c73` each time; only the api image changed. The environment files'
+  "uncommitted paths" are the new run files themselves plus in-progress
+  edits to `ci.yml` and to a comment and guard test in `api/`, none of which
+  are in the harness or in either image (both images were built from clean
+  trees before the window).
+- **Image check:** each run's `environment.md` records the api pods' image
+  ID (`c2941fa5…` for B, `a4002cb3…` for A and C), and the pods ran tags
+  `k45-before-cache6` and `k45-after-cache32` respectively. The 1-VU 20 s
+  warm-up that `measure.sh` runs before each scenario deals a handful of
+  hands, so the first level starts with a slightly warm pod in all runs.
+- **The in-cluster Postgres was reused** from the #21 window (emptyDir, same
+  pod), so `play_hands` already held ~8k synthetic rows before B. All three
+  runs saw the same database, growing in the same way.
+- **Single runs, one window, no repeats.** The difference is large compared
+  with the run-to-run noise #21 suggests, but it is one sample each.
 
 ## HPA
 

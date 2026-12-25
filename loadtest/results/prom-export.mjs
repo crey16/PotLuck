@@ -37,6 +37,8 @@ export const QUERIES = [
   { name: "rps_by_pod", query: `sum by (pod) (rate(potluck_http_requests_total{${NOT_METRICS}}[1m]))` },
   { name: "hpa_current_replicas", query: 'kube_horizontalpodautoscaler_status_current_replicas{horizontalpodautoscaler="api"}' },
   { name: "hpa_desired_replicas", query: 'kube_horizontalpodautoscaler_status_desired_replicas{horizontalpodautoscaler="api"}' },
+  // Memory per pod (#45): ProcessCollector's RSS, one series per api pod.
+  { name: "rss_bytes_by_pod", query: 'max by (pod) (process_resident_memory_bytes{job="potluck-api"})' },
 ];
 
 /** Throws unless url is http(s) on localhost / 127.0.0.1 with no credentials. */

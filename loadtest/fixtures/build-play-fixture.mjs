@@ -21,14 +21,18 @@
 // GET /api/play/pack and refuses to run on a mismatch (a re-solved pack
 // changes the tree and the fixture would 409).
 //
-//   node loadtest/fixtures/build-play-fixture.mjs [--flops 6] [--hands-per-flop 20] [--seed 21]
+//   node loadtest/fixtures/build-play-fixture.mjs [--flops 6] [--hands-per-flop 20] [--seed 21] [--out path]
 //
-// --flops defaults to 6 on purpose: api/play_solver.py caches parsed solve
-// files with lru_cache(maxsize=6). Spreading load over all 25 flops makes the
-// API re-read and re-parse a ~400KB JSON file on most decisions. That is
-// real production behaviour too, so `--flops 25` is the honest
-// "random hands" load — but it is a different experiment, and the report
-// should say which one was run.
+// Two committed fixtures, both checked fresh by play-fixture.test.mjs:
+//   play-hands.json     --flops 6 (the default): the warm-cache control. Six
+//                       flops stay hot even in the old lru_cache(maxsize=6).
+//   play-hands-25.json  --flops 25 --out loadtest/fixtures/play-hands-25.json:
+//                       every flop in the pack, the realistic "random hands"
+//                       load. Before #45 most of its decisions re-parsed a
+//                       ~400KB solve file (~3.5 ms of GIL-held json.loads);
+//                       #45 sized the cache to hold the whole pack.
+// Run with PLAY_FIXTURE=../fixtures/play-hands-25.json; run.sh records which
+// fixture each run used.
 
 import { readFileSync, writeFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";

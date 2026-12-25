@@ -37,6 +37,7 @@ from api.play_solver import (
     STOPPING_POINTS,
     compute_pack_content_hash,
     load_preflop_pack,
+    load_solve,
     pending_street_index,
     stopping_street_index,
     preflop_verdict,
@@ -135,6 +136,60 @@ def test_manifest_has_stable_nonempty_instance_space() -> None:
     assert manifest["spot"] == "srp-btn-bb"
     assert len(manifest["flops"]) == 25
     assert sum(item["instances"] for item in manifest["flops"]) == 5_000
+
+
+# --- #45: the parsed-solve cache holds the whole pack -----------------------
+# A miss is ~3.5 ms of json.loads holding the GIL, which stalls every other
+# request on the pod. With maxsize=6 and uniform traffic over 25 flops, about
+# 3 of every 4 lookups missed.
+
+
+def _manifest_flops() -> list[str]:
+    return [item["flop"] for item in load_manifest()["flops"]]
+
+
+def test_solve_cache_holds_every_flop_in_the_pack() -> None:
+    maxsize = load_solve.cache_info().maxsize
+    assert maxsize is not None, "keep the cache bounded so its memory limit is explicit"
+    assert maxsize >= len(_manifest_flops())
+
+
+def test_solve_cache_parses_each_flop_once() -> None:
+    flops = _manifest_flops()
+    load_solve.cache_clear()
+    try:
+        for flop in flops:
+            load_solve(flop)
+        for flop in reversed(flops):
+            load_solve(flop)
+        info = load_solve.cache_info()
+        assert info.misses == len(flops) == 25
+        assert info.hits == len(flops)
+    finally:
+        load_solve.cache_clear()
+
+
+def test_rejected_flop_ids_never_occupy_the_cache() -> None:
+    load_solve("As5h4h")
+    before = load_solve.cache_info().currsize
+    with pytest.raises(SolveDataError):
+        load_solve("zz")
+    with pytest.raises(SolveDataError):
+        load_solve("2c3d4h")  # well-formed, not in this pack
+    assert load_solve.cache_info().currsize == before
+
+
+def test_pack_fits_the_full_cache_budget() -> None:
+    # Budget per api pod = app baseline + the full cache, measured in the k3d
+    # pods during #45's window: ~83 MiB baseline, and 196 MiB peak with all 25
+    # flops (10.4 MB of files) cached, so ~10.8 MiB of RSS per MB of files.
+    # 15 MB of files -> ~162 MiB cached + 83 MiB = ~245 MiB, under #45's
+    # 256 MiB ceiling (2/3 of the api's 384Mi limit).
+    total = sum((_SOLVE_DIR / f"{flop}.json").stat().st_size for flop in _manifest_flops())
+    assert total <= 15_000_000, (
+        f"solve files total {total:,} bytes: pack outgrew the full in-process cache: "
+        "see #45 option C (compact per-instance format)"
+    )
 
 
 def test_source_hand_and_node_ids_embed_the_full_pack_version() -> None:

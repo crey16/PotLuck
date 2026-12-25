@@ -77,14 +77,22 @@ pack's `content_hash`, and `play.js` refuses to start if `GET /api/play/pack`
 reports a different one. Rebuild after any pack change:
 
 ```sh
-node loadtest/fixtures/build-play-fixture.mjs            # 6 flops × 20 hands (default)
-node loadtest/fixtures/build-play-fixture.mjs --flops 25 # every flop
+node loadtest/fixtures/build-play-fixture.mjs            # play-hands.json: 6 flops × 20 hands (default)
+node loadtest/fixtures/build-play-fixture.mjs --flops 25 --out loadtest/fixtures/play-hands-25.json
 ```
 
-The default of 6 flops matches `load_solve`'s `lru_cache(maxsize=6)`. With all
-25 flops, most decisions re-read and re-parse a ~400 KB solve file — a real
-production behaviour and a likely hotspot, but a different experiment. Say in
-the run's `LABEL` which one you ran.
+Two fixtures are committed, and `fixtures/play-fixture.test.mjs` fails if
+either is stale against the pack:
+
+- **`play-hands-25.json`** (all 25 flops) is the realistic load. Use it with
+  `PLAY_FIXTURE=../fixtures/play-hands-25.json` (the path is relative to
+  `scenarios/`).
+- **`play-hands.json`** (6 flops, the default) stays as a warm-cache control.
+  It dates from when `load_solve` cached only 6 solve files; #45 sized the
+  cache to hold the whole pack.
+
+`run.sh` records the fixture in `summary.meta.json` (`play_fixture`, `null`
+for the default) and the report prints it in the header line.
 
 **Writes pile up.** drill and play insert rows and grant XP on the test
 accounts. That is fine on a throwaway project and one more reason it must

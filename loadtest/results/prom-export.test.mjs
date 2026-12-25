@@ -60,6 +60,12 @@ test("the 5xx ratio is 0, not 'no data', when there were no 5xx responses", () =
   assert.match(q, /or vector\(0\)\) \/ sum/);
 });
 
+test("memory per pod: rss_bytes_by_pod is the max resident set of each potluck-api pod (#45)", () => {
+  const q = QUERIES.find((x) => x.name === "rss_bytes_by_pod");
+  assert.ok(q, "QUERIES has rss_bytes_by_pod");
+  assert.equal(q.query, 'max by (pod) (process_resident_memory_bytes{job="potluck-api"})');
+});
+
 test("query_range URL carries the query, window and 15s step", () => {
   const url = new URL(buildQueryUrl("http://localhost:19090/", "up{job=\"x\"}", 100, 200));
   assert.equal(url.origin + url.pathname, "http://localhost:19090/api/v1/query_range");

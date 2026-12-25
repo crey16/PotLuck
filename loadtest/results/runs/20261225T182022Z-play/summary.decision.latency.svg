@@ -1,0 +1,49 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 720 400" width="720" height="400" font-family="system-ui, -apple-system, Segoe UI, sans-serif" role="img" aria-label="play: latency by load level (decision)">
+<rect width="720" height="400" fill="#ffffff"/>
+<text x="64" y="24" font-size="15" font-weight="600" fill="#191919">play: latency by load level (decision)</text>
+<text x="648" y="44" font-size="11" fill="#666666" text-anchor="end">laptop k3d (M4 Pro, Docker VM 12 CPU/7.75 GiB), api HPA 1-4, 2 DB conns/pod, THINK_S=1, local data, 25 flops, cache 6 (image from main 7238648)</text>
+<line x1="64" y1="40" x2="80" y2="40" stroke="#257de0" stroke-width="2" stroke-linecap="round"/>
+<text x="86" y="44" font-size="12" fill="#666666">p50</text>
+<line x1="134" y1="40" x2="150" y2="40" stroke="#f47230" stroke-width="2" stroke-linecap="round"/>
+<text x="156" y="44" font-size="12" fill="#666666">p95</text>
+<line x1="204" y1="40" x2="220" y2="40" stroke="#00b894" stroke-width="2" stroke-linecap="round"/>
+<text x="226" y="44" font-size="12" fill="#666666">p99</text>
+<line x1="64" y1="344" x2="648" y2="344" stroke="#e6e6e6" stroke-width="1"/>
+<text x="56" y="348" font-size="11" fill="#666666" text-anchor="end">0</text>
+<line x1="64" y1="286.4" x2="648" y2="286.4" stroke="#e6e6e6" stroke-width="1"/>
+<text x="56" y="290.4" font-size="11" fill="#666666" text-anchor="end">200</text>
+<line x1="64" y1="228.8" x2="648" y2="228.8" stroke="#e6e6e6" stroke-width="1"/>
+<text x="56" y="232.8" font-size="11" fill="#666666" text-anchor="end">400</text>
+<line x1="64" y1="171.20000000000002" x2="648" y2="171.20000000000002" stroke="#e6e6e6" stroke-width="1"/>
+<text x="56" y="175.20000000000002" font-size="11" fill="#666666" text-anchor="end">600</text>
+<line x1="64" y1="113.6" x2="648" y2="113.6" stroke="#e6e6e6" stroke-width="1"/>
+<text x="56" y="117.6" font-size="11" fill="#666666" text-anchor="end">800</text>
+<line x1="64" y1="56" x2="648" y2="56" stroke="#e6e6e6" stroke-width="1"/>
+<text x="56" y="60" font-size="11" fill="#666666" text-anchor="end">1000</text>
+<text x="16" y="200" font-size="12" fill="#666666" text-anchor="middle" transform="rotate(-90 16 200)">latency (ms)</text>
+<text x="64" y="364" font-size="11" fill="#666666" text-anchor="middle">10</text>
+<text x="258.66666666666663" y="364" font-size="11" fill="#666666" text-anchor="middle">25</text>
+<text x="453.3333333333333" y="364" font-size="11" fill="#666666" text-anchor="middle">50</text>
+<text x="648" y="364" font-size="11" fill="#666666" text-anchor="middle">100</text>
+<text x="356" y="386" font-size="12" fill="#666666" text-anchor="middle">concurrent virtual users</text>
+<line x1="64" y1="200" x2="648" y2="200" stroke="#666666" stroke-width="1" stroke-dasharray="4 4"/>
+<text x="648" y="194" font-size="11" fill="#666666" text-anchor="end">p95 threshold 500 ms</text>
+<path d="M64.0,339.2 L258.7,340.0 L453.3,340.2 L648.0,338.9" fill="none" stroke="#257de0" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>
+<circle cx="64.0" cy="339.2" r="4" fill="#257de0" stroke="#ffffff" stroke-width="2"><title>p50 at 10: 17 ms</title></circle>
+<circle cx="258.7" cy="340.0" r="4" fill="#257de0" stroke="#ffffff" stroke-width="2"><title>p50 at 25: 14 ms</title></circle>
+<circle cx="453.3" cy="340.2" r="4" fill="#257de0" stroke="#ffffff" stroke-width="2"><title>p50 at 50: 13 ms</title></circle>
+<circle cx="648.0" cy="338.9" r="4" fill="#257de0" stroke="#ffffff" stroke-width="2"><title>p50 at 100: 18 ms</title></circle>
+<path d="M64.0,331.6 L258.7,329.6 L453.3,323.3 L648.0,321.1" fill="none" stroke="#f47230" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>
+<circle cx="64.0" cy="331.6" r="4" fill="#f47230" stroke="#ffffff" stroke-width="2"><title>p95 at 10: 43 ms</title></circle>
+<circle cx="258.7" cy="329.6" r="4" fill="#f47230" stroke="#ffffff" stroke-width="2"><title>p95 at 25: 50 ms</title></circle>
+<circle cx="453.3" cy="323.3" r="4" fill="#f47230" stroke="#ffffff" stroke-width="2"><title>p95 at 50: 72 ms</title></circle>
+<circle cx="648.0" cy="321.1" r="4" fill="#f47230" stroke="#ffffff" stroke-width="2"><title>p95 at 100: 79 ms</title></circle>
+<path d="M64.0,326.3 L258.7,316.3 L453.3,299.0 L648.0,264.1" fill="none" stroke="#00b894" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>
+<circle cx="64.0" cy="326.3" r="4" fill="#00b894" stroke="#ffffff" stroke-width="2"><title>p99 at 10: 61 ms</title></circle>
+<circle cx="258.7" cy="316.3" r="4" fill="#00b894" stroke="#ffffff" stroke-width="2"><title>p99 at 25: 96 ms</title></circle>
+<circle cx="453.3" cy="299.0" r="4" fill="#00b894" stroke="#ffffff" stroke-width="2"><title>p99 at 50: 156 ms</title></circle>
+<circle cx="648.0" cy="264.1" r="4" fill="#00b894" stroke="#ffffff" stroke-width="2"><title>p99 at 100: 277 ms</title></circle>
+<text x="658" y="340" font-size="12" fill="#191919">p50</text>
+<text x="658" y="325.1460768" font-size="12" fill="#191919">p95</text>
+<text x="658" y="268.11364992000006" font-size="12" fill="#191919">p99</text>
+</svg>

@@ -20,7 +20,14 @@
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { basename, dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { levelWindows, replicasByLevel, samplesFromHpaTsv, samplesFromPrometheus } from "./windows.mjs";
+import {
+  levelWindows,
+  maxByLevel,
+  replicasByLevel,
+  rssSamplesFromPrometheus,
+  samplesFromHpaTsv,
+  samplesFromPrometheus,
+} from "./windows.mjs";
 
 const STEP_RE = /^(http_req_duration|http_req_failed|http_reqs|iterations)\{scenario:c(\d+)(?:,ep:([a-z_]+))?\}$/;
 
@@ -48,7 +55,8 @@ export function parseSummary(path) {
   }
   const rows = [...levels.values()].sort((a, b) => a.level - b.level);
   const replicas = loadReplicas(dirname(path), meta);
-  return { path, meta, primary, rows, replicas, checks: summary.metrics.checks, failed: summary.metrics.http_req_failed };
+  const rss = loadRss(dirname(path), meta);
+  return { path, meta, primary, rows, replicas, rss, checks: summary.metrics.checks, failed: summary.metrics.http_req_failed };
 }
 
 // HPA scaling per level, when hpa-log.sh's hpa.tsv (5s resolution, preferred)
@@ -67,6 +75,22 @@ function loadReplicas(dir, meta) {
     return { source: "prometheus.json", byLevel: replicasByLevel(windows, samplesFromPrometheus(data)) };
   }
   return null;
+}
+
+// Max resident memory per pod per level (#45), from prom-export.mjs's
+// rss_bytes_by_pod. null = no column (old runs, or no meta for the windows).
+function loadRss(dir, meta) {
+  if (!meta.started_at || !meta.levels) return null;
+  const prom = join(dir, "prometheus.json");
+  if (!existsSync(prom)) return null;
+  const samples = rssSamplesFromPrometheus(JSON.parse(readFileSync(prom, "utf8")));
+  if (!samples) return null;
+  return { byLevel: maxByLevel(levelWindows(meta), samples) };
+}
+
+function rssCell(run, level) {
+  const bytes = run.rss.byLevel.get(level);
+  return bytes === null || bytes === undefined ? "—" : (bytes / (1024 * 1024)).toFixed(0);
 }
 
 function replicasCell(run, level) {
@@ -103,10 +127,12 @@ export function table(run, which) {
   const unit = run.meta.profile === "rate" ? "Arrival rate (it/s)" : "Concurrent VUs";
   const header = [unit, "Requests", "RPS", "p50 ms", "p95 ms", "p99 ms", "max ms", "Error rate", "Thresholds"];
   if (run.replicas) header.push("Replicas (min→max)");
+  if (run.rss) header.push("Max RSS/pod (MiB)");
   const lines = [`| ${header.join(" | ")} |`, `|${header.map(() => "---").join("|")}|`];
   for (const row of run.rows) {
     const cells = rowCells(row, which, run.meta.step_s);
     if (run.replicas) cells.push(replicasCell(run, row.level));
+    if (run.rss) cells.push(rssCell(run, row.level));
     lines.push(`| ${cells.join(" | ")} |`);
   }
   return lines.join("\n");
@@ -267,6 +293,7 @@ function promql(run) {
     'sum by (pod) (rate(potluck_http_requests_total{route!="/api/metrics"}[1m]))\n' +
     'kube_horizontalpodautoscaler_status_current_replicas{horizontalpodautoscaler="api"}\n' +
     'kube_horizontalpodautoscaler_status_desired_replicas{horizontalpodautoscaler="api"}\n' +
+    'max by (pod) (process_resident_memory_bytes{job="potluck-api"})\n' +
     "```\n"
   );
 }
@@ -311,6 +338,7 @@ export function writeReport(summaryPath, { out, title: titleOverride } = {}) {
     meta.think_s !== undefined && meta.profile !== "rate" ? `${meta.think_s}s think time` : null,
     meta.p95_ms ? `p95 < ${meta.p95_ms} ms` : null,
     meta.error_rate !== undefined ? `errors < ${pct(Number(meta.error_rate))}` : null,
+    meta.play_fixture ? `fixture \`${meta.play_fixture}\`` : null,
     meta.git_sha ? `commit \`${meta.git_sha}\`` : null,
   ].filter(Boolean);
 
@@ -324,6 +352,10 @@ export function writeReport(summaryPath, { out, title: titleOverride } = {}) {
     (run.replicas
       ? ` Replicas from \`${run.replicas.source}\`: the api HPA's current replica count, lowest→highest ` +
         "sampled inside each level's window (— means no sample in that window)."
+      : "") +
+    (run.rss
+      ? " Max RSS/pod from `prometheus.json`: the largest `process_resident_memory_bytes` of any api pod " +
+        "sampled inside each level's window, in MiB (— means no sample in that window)."
       : "") +
     "\n" +
     `\nOverall checks: ${pct(run.checks?.value)} passed; overall error rate ${pct(run.failed?.value)}.\n\n` +
