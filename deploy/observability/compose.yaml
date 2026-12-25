@@ -1,0 +1,45 @@
+# Local Prometheus + Grafana for the PotLuck api (issue #20).
+#
+#   echo -n "$METRICS_TOKEN" > secrets/metrics-token   # same value the api uses
+#   docker compose -f deploy/observability/compose.yaml up -d
+#
+# Prometheus  http://localhost:19090   (scrapes host.docker.internal:8812)
+# Grafana     http://localhost:13001   (admin / $GRAFANA_ADMIN_PASSWORD, default "admin")
+#
+# The api itself runs on the host (README.md "Run it locally"); this file does
+# not start it, so it works against any checkout that has /api/metrics.
+name: potluck-observability
+
+services:
+  prometheus:
+    image: prom/prometheus:v3.5.0
+    command:
+      - --config.file=/etc/prometheus/prometheus.yml
+      - --storage.tsdb.retention.time=2d
+      - --web.enable-lifecycle
+    ports:
+      - "19090:9090"
+    volumes:
+      - ./prometheus/prometheus.local.yml:/etc/prometheus/prometheus.yml:ro
+      - ./prometheus/rules.yml:/etc/prometheus/rules.yml:ro
+      - ./secrets/metrics-token:/etc/prometheus/secrets/potluck-metrics/token:ro
+    extra_hosts:
+      - "host.docker.internal:host-gateway"   # Linux; Docker Desktop has it already
+    restart: unless-stopped
+
+  grafana:
+    image: grafana/grafana:12.1.1
+    depends_on: [prometheus]
+    ports:
+      - "13001:3000"
+    environment:
+      GF_SECURITY_ADMIN_USER: admin
+      GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_ADMIN_PASSWORD:-admin}
+      GF_USERS_ALLOW_SIGN_UP: "false"
+      GF_ANALYTICS_REPORTING_ENABLED: "false"
+      GF_ANALYTICS_CHECK_FOR_UPDATES: "false"
+      GF_DASHBOARDS_DEFAULT_HOME_DASHBOARD_PATH: /var/lib/grafana/dashboards/potluck/potluck-api.json
+    volumes:
+      - ./grafana/provisioning:/etc/grafana/provisioning:ro
+      - ./grafana/dashboards:/var/lib/grafana/dashboards/potluck:ro
+    restart: unless-stopped

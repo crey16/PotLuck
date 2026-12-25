@@ -1,0 +1,59 @@
+# Synthetic load for the LOCAL cluster's HPA demo — never apply this to a
+# cloud cluster that fronts real users or a real database.
+#
+# Eight busybox shell loops hammer the api Service's DB-free /api/health
+# in-cluster (no Ingress hop, no database, no external traffic), for at most
+# DURATION seconds, then the pod exits on its own. Not part of any
+# kustomization; apply it by hand:
+#
+#   kubectl -n potluck apply -f deploy/k8s/local-proof/loadgen.yaml
+#   kubectl -n potluck get hpa api -w
+#   kubectl -n potluck delete pod loadgen
+#
+# Pod Security `restricted` is enforced on the namespace, hence the
+# non-root / seccomp / no-capabilities settings.
+apiVersion: v1
+kind: Pod
+metadata:
+  name: loadgen
+  labels:
+    app.kubernetes.io/name: loadgen
+spec:
+  restartPolicy: Never
+  automountServiceAccountToken: false
+  securityContext:
+    runAsNonRoot: true
+    runAsUser: 65534
+    runAsGroup: 65534
+    seccompProfile:
+      type: RuntimeDefault
+  containers:
+    - name: loadgen
+      image: busybox:1.37
+      env:
+        - name: DURATION
+          value: "120"
+        - name: WORKERS
+          value: "8"
+      command: ["sh", "-c"]
+      args:
+        - |
+          end=$(( $(date +%s) + DURATION ))
+          for i in $(seq "$WORKERS"); do
+            ( while [ "$(date +%s)" -lt "$end" ]; do
+                wget -q -O /dev/null http://api:8000/api/health
+              done ) &
+          done
+          wait
+          echo "loadgen: done after ${DURATION}s"
+      resources:
+        requests:
+          cpu: 100m
+          memory: 16Mi
+        limits:
+          memory: 64Mi
+      securityContext:
+        allowPrivilegeEscalation: false
+        readOnlyRootFilesystem: true
+        capabilities:
+          drop: ["ALL"]

@@ -1,0 +1,107 @@
+# Recording rules and alerts for the PotLuck api (issue #20).
+#
+# Every expression is the contract's PromQL (infra/metrics-contract.md
+# "Example PromQL"), with one consistent change: `route!="/api/metrics"` is
+# applied to EVERY series, not only the throughput ones. Prometheus itself hits
+# that route once per scrape interval per pod, and those fast 2xx requests
+# would otherwise drag p50 down and dilute the error ratio — most visibly on
+# an idle tier, where the scrape is the only traffic.
+#
+# Naming follows the Prometheus convention level:metric:operations.
+
+groups:
+  - name: potluck-api.recording
+    interval: 15s
+    rules:
+      # ---- throughput
+      - record: potluck:http_requests:rate5m
+        expr: sum(rate(potluck_http_requests_total{route!="/api/metrics"}[5m]))
+      - record: potluck:http_requests:rate5m_by_route
+        expr: sum by (route) (rate(potluck_http_requests_total{route!="/api/metrics"}[5m]))
+      # The HPA custom-metric candidate (DESIGN.md §6). `pod` comes from the
+      # k8s SD relabelling in prometheus.yml.
+      - record: potluck:http_requests:rate2m_by_pod
+        expr: sum by (pod) (rate(potluck_http_requests_total{route!="/api/metrics"}[2m]))
+
+      # ---- latency
+      - record: potluck:http_request_duration_seconds:p50_5m
+        expr: histogram_quantile(0.50, sum by (le) (rate(potluck_http_request_duration_seconds_bucket{route!="/api/metrics"}[5m])))
+      - record: potluck:http_request_duration_seconds:p95_5m
+        expr: histogram_quantile(0.95, sum by (le) (rate(potluck_http_request_duration_seconds_bucket{route!="/api/metrics"}[5m])))
+      - record: potluck:http_request_duration_seconds:p99_5m
+        expr: histogram_quantile(0.99, sum by (le) (rate(potluck_http_request_duration_seconds_bucket{route!="/api/metrics"}[5m])))
+      - record: potluck:http_request_duration_seconds:p95_5m_by_route
+        expr: histogram_quantile(0.95, sum by (le, route) (rate(potluck_http_request_duration_seconds_bucket{route!="/api/metrics"}[5m])))
+      - record: potluck:http_request_duration_seconds:mean_5m
+        expr: |
+          sum(rate(potluck_http_request_duration_seconds_sum{route!="/api/metrics"}[5m]))
+            / sum(rate(potluck_http_request_duration_seconds_count{route!="/api/metrics"}[5m]))
+      # Share of requests under 500ms — an exact bucket edge, so no
+      # interpolation error.
+      - record: potluck:http_request_duration_seconds:under_500ms_ratio_5m
+        expr: |
+          sum(rate(potluck_http_request_duration_seconds_bucket{route!="/api/metrics",le="0.5"}[5m]))
+            / sum(rate(potluck_http_request_duration_seconds_count{route!="/api/metrics"}[5m]))
+
+      # ---- errors
+      - record: potluck:http_requests_5xx:ratio_5m
+        expr: |
+          sum(rate(potluck_http_requests_total{route!="/api/metrics",status_class="5xx"}[5m]))
+            / sum(rate(potluck_http_requests_total{route!="/api/metrics"}[5m]))
+      - record: potluck:http_requests_4xx:ratio_5m
+        expr: |
+          sum(rate(potluck_http_requests_total{route!="/api/metrics",status_class="4xx"}[5m]))
+            / sum(rate(potluck_http_requests_total{route!="/api/metrics"}[5m]))
+      - record: potluck:http_request_exceptions:rate5m_by_exception
+        expr: sum by (exception) (rate(potluck_http_request_exceptions_total{route!="/api/metrics"}[5m]))
+
+  - name: potluck-api.alerts
+    rules:
+      # STARTING POINT, not a measured SLO. 1s sits above the 300–800ms
+      # cold-start band the buckets are dense around, so a burst of cold pods
+      # during a scale-up does not page; replace with a number from #21's load
+      # test. The traffic floor keeps two slow requests on an idle tier from
+      # firing it.
+      - alert: PotLuckApiHighP95Latency
+        expr: |
+          potluck:http_request_duration_seconds:p95_5m > 1
+            and on() potluck:http_requests:rate5m > 0.2
+        for: 10m
+        labels:
+          severity: warning
+        annotations:
+          summary: "api p95 latency {{ $value | humanizeDuration }} (>1s for 10m)"
+          description: >-
+            Whole-tier p95 over 5m. Check the "Top slow routes" table first; a
+            rise on every route at once usually means the DB pool, which more
+            pods make worse (DESIGN.md §5).
+
+      # STARTING POINT. 5% of requests answered 5xx for 5 minutes, with the
+      # same traffic floor (0/0 is NaN and never fires, but 1 failure out of 3
+      # requests would).
+      - alert: PotLuckApiHigh5xxRate
+        expr: |
+          potluck:http_requests_5xx:ratio_5m > 0.05
+            and on() potluck:http_requests:rate5m > 0.2
+        for: 5m
+        labels:
+          severity: critical
+        annotations:
+          summary: "api 5xx ratio {{ $value | humanizePercentage }} (>5% for 5m)"
+          description: >-
+            Share of non-metrics requests answered 5xx. The "Exceptions by
+            class" panel shows which unhandled exceptions are behind it.
+
+      # A scrape failing is either the pods being down or the token being
+      # wrong (401/403 — compare the Secret Prometheus mounts with the one the
+      # api pod reads).
+      - alert: PotLuckApiScrapeDown
+        expr: up{job="potluck-api"} == 0
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Prometheus cannot scrape {{ $labels.instance }}"
+          description: >-
+            Target down for 5m. A 401/403 in Prometheus' target page means the
+            bearer token file does not match METRICS_TOKEN.

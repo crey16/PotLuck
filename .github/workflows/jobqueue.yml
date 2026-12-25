@@ -1,0 +1,61 @@
+name: jobqueue
+
+# The solver job queue (infra/jobqueue, issue #3). Separate from ci.yml so the
+# queue's Postgres service only starts when the queue changes.
+on:
+  pull_request:
+    paths:
+      - "infra/jobqueue/**"
+      - ".github/workflows/jobqueue.yml"
+  push:
+    branches: [main]
+    paths:
+      - "infra/jobqueue/**"
+      - ".github/workflows/jobqueue.yml"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  pytest:
+    name: jobqueue (pytest, memory + postgres)
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    services:
+      # Throwaway database for the contract suite. Nothing here is a secret;
+      # the container lives only as long as the job.
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_USER: jq
+          POSTGRES_PASSWORD: jqtest
+          POSTGRES_DB: jq
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U jq"
+          --health-interval 2s
+          --health-timeout 5s
+          --health-retries 20
+    env:
+      JOBQUEUE_TEST_DSN: postgresql://jq:jqtest@localhost:5432/jq
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.13"
+          cache: pip
+          cache-dependency-path: api/requirements.txt
+
+      # psycopg (the queue's only dependency) is already pinned in
+      # api/requirements.txt; no second requirements file.
+      - run: python -m pip install "psycopg[binary]>=3.2,<4" pytest
+
+      # -rs prints skip reasons: with the service up, nothing should skip.
+      - name: pytest
+        run: python -m pytest infra/jobqueue -q -rs
