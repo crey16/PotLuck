@@ -17,7 +17,7 @@
 //!
 //! A fixed iteration count (not "run to convergence") keeps the work per
 //! sample identical however fast the code gets. Convergence-to-target timing
-//! is the job of `benches/bench.sh`, which times the real binary.
+//! is the job of `benches/bench.mjs`, which times the real binary.
 
 use criterion::{criterion_group, criterion_main, BatchSize, Criterion};
 use postflop_solver::{compute_exploitability, solve_step, PostFlopGame};
