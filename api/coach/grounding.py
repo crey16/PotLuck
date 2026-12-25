@@ -42,15 +42,21 @@ D3. Number words are checked only when a unit follows: ``two big blinds`` ->
     best" are ignored.
 D4. Years and times are not exempt. ``2024`` fails and is retried.
 D5. Matching is exact numeric equality (Decimal, so ``2bb`` == ``2.00bb``)
-    with the stored, already-rounded fact values, typed by unit: pct text
-    against equity and frequencies; bb text against pot, to-call, tolerance,
-    amounts and losses; unitless text against every fact, or, if 0 < v < 1,
-    against ``v*100`` in the pct set (``0.54`` = 54% equity). pot_frac never
+    with ``facts.numbers()``, which is exactly the set of numbers the prompt
+    renders (precision amendment on #52: a best option's 0 loss reads
+    "best", a loss rounding to 0 reads "almost nothing", a 0 to-call reads
+    "nothing", preflop frequencies are never shown, so none of those are
+    numbers). Typed by unit: pct text against equity and frequencies; bb
+    text against pot, to-call, tolerance, amounts and losses; unitless text
+    against every fact, or, if 0 < v < 1, against ``v*100`` in the pct set
+    (``0.541`` = 54.1% equity). pot_frac never
     matches: no bet-sizing percentage is ever stored. There is NO coarser
     rounding tolerance: if "0bb" could match any loss under 0.5bb, "folding
     costs 0bb" would pass for a real 0.35bb inaccuracy. More precision than
-    stored also fails (``54.1%`` vs 54). Precision itself is whatever
-    ``facts.py`` stored; this module never re-rounds.
+    stored also fails (``54.12%`` vs 54.1; ``54%`` vs 54.1). Precision is
+    whatever ``facts.py`` stored (UI ``toFixed`` semantics: percentages 1
+    dp, pot/to-call/amounts 1 dp, losses/tolerance 2 dp); this module never
+    re-rounds.
 D6. Amounts inside action labels are facts: ``Raise to 4.5bb`` grounds on
     ``amount_bb`` 4.5; ``Raise to 5bb`` fails.
 D7. Verdict check, a narrow guard, not a judge. A term preceded within three
@@ -72,7 +78,7 @@ D9. ``ground``: at most two generate calls (attempt 0 -> "llm", attempt 1 ->
     cached per decision, so a swallowed outage would be cached as a
     template forever. Ungroundedness never raises.
 D10. Template: deterministic, built only from stored facts, numbers
-    formatted ``f"{x:g}"`` like #55's renderer, raw legacy labels humanised
+    formatted with ``facts.format_number`` like #55's renderer, raw legacy labels humanised
     the same way. Live is one sentence; review adds the situation (pot, to
     call, equity) and, when the solver's options are complete, the best
     option or, postflop, how often the solver plays the chosen action.
@@ -84,6 +90,7 @@ passes when equity is 54% but Call's frequency is 58%.
 
 from __future__ import annotations
 
+import dataclasses
 import logging
 import re
 import unicodedata
@@ -91,7 +98,7 @@ from dataclasses import dataclass, field
 from decimal import Decimal, InvalidOperation
 from typing import Callable, Literal
 
-from api.coach.facts import ActionFact, DecisionFacts
+from api.coach.facts import ActionFact, DecisionFacts, format_number
 
 __all__ = [
     "MAX_SENTENCES",
@@ -343,24 +350,33 @@ def extract_numbers(text: str, facts: DecisionFacts | None = None) -> list[Numbe
 
 
 def _fact_sets(facts: DecisionFacts) -> tuple[set[Decimal], set[Decimal]]:
-    """(pct facts, bb facts) as exact Decimals of the stored values."""
+    """(pct facts, bb facts) as exact Decimals of the stored values.
 
-    def dec(values) -> set[Decimal]:
-        return {Decimal(repr(v)) for v in values if v is not None}
+    Both come from ``facts.numbers()`` itself, so its rules (which actions
+    are shown, a best option's loss reads "best", a 0 to-call reads
+    "nothing") stay defined in one place. The unit is recovered by asking
+    ``numbers()`` again with the other unit's fields blanked out; a value is
+    never typed by equality alone (Fold's 0% must not admit "0bb").
+    """
 
-    pct = dec([facts.equity_pct, *(a.freq_pct for a in facts.actions)])
-    bb = dec(
-        [
-            facts.pot_bb,
-            facts.to_call_bb,
-            facts.ev_tolerance_bb,
-            *(a.amount_bb for a in facts.actions),
-            *(a.ev_loss_bb for a in facts.actions),
-        ]
+    def dec(values: list[float]) -> set[Decimal]:
+        return {Decimal(repr(v)) for v in values}
+
+    pct_only = dataclasses.replace(
+        facts,
+        pot_bb=None,
+        to_call_bb=None,
+        ev_tolerance_bb=None,
+        actions=tuple(
+            dataclasses.replace(a, amount_bb=None, ev_loss_bb=None) for a in facts.actions
+        ),
     )
-    # numbers() is the contract's citable set: never accept beyond it.
-    allowed = dec(facts.numbers())
-    return pct & allowed, bb & allowed
+    bb_only = dataclasses.replace(
+        facts,
+        equity_pct=None,
+        actions=tuple(dataclasses.replace(a, freq_pct=None) for a in facts.actions),
+    )
+    return dec(pct_only.numbers()), dec(bb_only.numbers())
 
 
 def _matches(number: Number, pct: set[Decimal], bb: set[Decimal]) -> bool:
@@ -478,7 +494,7 @@ _VERDICT_PHRASE = {
 
 
 def _g(value: float) -> str:
-    return f"{value:g}"
+    return format_number(value)
 
 
 def _display_label(action: ActionFact | None) -> str:

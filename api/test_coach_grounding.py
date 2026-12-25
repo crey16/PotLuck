@@ -15,7 +15,14 @@ from decimal import Decimal
 
 import pytest
 
-from api.coach.facts import ActionFact, DecisionFacts, round_bb1, round_bb2, round_pct
+from api.coach.facts import (
+    ActionFact,
+    DecisionFacts,
+    format_number,
+    round_bb1,
+    round_bb2,
+    round_pct,
+)
 from api.coach.grounding import (
     MAX_SENTENCES,
     TEMPLATE_SENTENCES,
@@ -102,16 +109,6 @@ R = _facts(
     ),
 )
 
-# R0: R where the exporter's clamping left every loss positive, so no fact is
-# 0. Used for the "0bb" coarsening trap (case 47); see case 47b for why.
-R0 = dataclasses.replace(
-    R,
-    actions=(
-        _act("Fold", "fold", None, 45.0, 0.2, chosen=True),
-        _act("Call", "call", None, 55.0, 0.05, best=True),
-    ),
-)
-
 # P: preflop BTN 33 Fold, loss 0.37 > SE 0.31, graded correct.
 P = _facts(
     street="preflop",
@@ -124,8 +121,8 @@ P = _facts(
     equity_pct=None,
     ev_tolerance_bb=0.31,
     actions=(
-        _act("Raise to 2.5bb", "raise", 2.5, 100.0, 0.0, best=True),
-        _act("Fold", "fold", None, 0.0, 0.37, chosen=True),
+        _act("Raise to 2.5bb", "raise", 2.5, None, 0.0, best=True),
+        _act("Fold", "fold", None, None, 0.37, chosen=True),
     ),
 )
 
@@ -135,8 +132,8 @@ P2 = dataclasses.replace(
     hand_class="32o",
     ev_tolerance_bb=0.48,
     actions=(
-        _act("Raise to 2.5bb", "raise", 2.5, 100.0, 0.0, best=True),
-        _act("Fold", "fold", None, 0.0, 0.05, chosen=True),
+        _act("Raise to 2.5bb", "raise", 2.5, None, 0.0, best=True),
+        _act("Fold", "fold", None, None, 0.05, chosen=True),
     ),
 )
 
@@ -169,7 +166,20 @@ B = _facts(
     actions=(_act("R25", "raise", None, None, None, chosen=True),),
 )
 
-FIXTURES = {"A": A, "Ab": Ab, "R": R, "R0": R0, "P": P, "P2": P2, "L": L, "B": B}
+# A1: A with equity 54.1% (one-decimal percentages, precision amendment).
+A1 = dataclasses.replace(A, equity_pct=54.1)
+
+# C_ZERO: nothing to call (to-call 0 renders as "nothing", not a number).
+C_ZERO = dataclasses.replace(
+    A,
+    to_call_bb=0.0,
+    actions=(
+        _act("Check", "check", None, 60.0, 0.0, chosen=True, best=True),
+        _act("Bet to 2.5bb", "bet", 2.5, 40.0, 0.1),
+    ),
+)
+
+FIXTURES = {"A": A, "Ab": Ab, "R": R, "P": P, "P2": P2, "L": L, "B": B, "A1": A1, "C_ZERO": C_ZERO}
 
 
 @pytest.mark.parametrize("name", sorted(FIXTURES))
@@ -234,16 +244,14 @@ CASES = [
     (44, R, "Fold costs \u22120.15bb against the best option.", OK, [], []),
     (45, R, "Fold costs 0.15bb, and the solver folds 45% here.", OK, [], []),
     (46, R, "Fold costs about 0.2bb.", NO, ["0.2bb"], []),
-    # Plan deviation: in R, Call's loss is 0.0, so "0bb" IS a fact there and
-    # value-level matching accepts it (47b documents that known limit). The
-    # coarsening trap itself is tested on R0, where no fact is 0.
-    (47, R0, "Fold costs 0bb.", NO, ["0bb"], []),
-    ("47b", R, "Fold costs 0bb.", OK, [], []),
+    (47, R, "Fold costs 0bb.", NO, ["0bb"], []),
     (48, R, "Folding is not a mistake here.", OK, [], []),
     (49, R, "Folding is a small mistake here.", NO, [], ["mistake"]),
     (50, P, "Folding costs 0.37bb, inside the solver's margin of error of 0.31bb.", OK, [], []),
     (51, P, "Folding costs about 0.4bb.", NO, ["0.4bb"], []),
-    (52, P, "Raising is 100% here.", OK, [], []),
+    # Preflop frequencies are never shown (pure 0/100 best response), so
+    # they are not facts (precision amendment on #52; the plan predates it).
+    (52, P, "Raising is 100% here.", NO, ["100%"], []),
     (53, Ab, "Folding is a blunder; Call was the best option.", OK, [], []),
     (54, Ab, "Your fold was correct here.", NO, [], ["Your fold was correct"]),
     (55, A, "Calling is wrong here.", NO, [], ["wrong"]),
@@ -253,6 +261,13 @@ CASES = [
     (59, B, "Raising AKs is a standard open.", OK, [], []),
     (60, B, "Raising AKs is a mistake.", NO, [], ["mistake"]),
     (62, A, "The BB should call 1.8bb.", OK, [], []),
+    # Precision amendment: a best option's 0 loss reads "best" in the prompt,
+    # so it is not a number fact; percentages carry one decimal.
+    (63, A, "Calling costs 0bb here.", NO, ["0bb"], []),
+    (64, A1, "You have 54.1% equity.", OK, [], []),
+    (65, A1, "You have 54% equity.", NO, ["54%"], []),
+    (66, A1, "Your equity is 0.541 here.", OK, [], []),
+    (67, C_ZERO, "You had 0bb to call.", NO, ["0bb"], []),
 ]
 
 
@@ -542,8 +557,8 @@ P_INACC = dataclasses.replace(
     verdict="inaccuracy",
     ev_tolerance_bb=0.3,
     actions=(
-        _act("Fold", "fold", None, 100.0, 0.0, best=True),
-        _act("Call", "call", None, 0.0, 0.9, chosen=True),
+        _act("Fold", "fold", None, None, 0.0, best=True),
+        _act("Call", "call", None, None, 0.9, chosen=True),
     ),
 )
 
@@ -675,8 +690,8 @@ def test_template_preflop_never_states_a_frequency():
     chosen_best = dataclasses.replace(
         P,
         actions=(
-            _act("Raise to 2.5bb", "raise", 2.5, 100.0, 0.0, chosen=True, best=True),
-            _act("Fold", "fold", None, 0.0, 0.37),
+            _act("Raise to 2.5bb", "raise", 2.5, None, 0.0, chosen=True, best=True),
+            _act("Fold", "fold", None, None, 0.37),
         ),
     )
     text = template_explanation(chosen_best, "review")
@@ -723,22 +738,20 @@ def _random_facts(rng: random.Random) -> DecisionFacts:
     for i in range(count):
         kind = rng.choice(_KINDS)
         amount = None
-        if kind in ("bet", "raise", "all_in", "call") and rng.random() < 0.8:
+        if kind in ("bet", "raise", "all_in") and rng.random() < 0.9:
             amount = round_bb1(rng.uniform(0.1, 150))
         if legacy:
             label = _RAW_CODE[kind] + (
                 str(rng.randint(10, 150)) if kind in "bet raise all_in" else ""
             )
-        elif amount is not None and kind != "call":
-            label = f"{_KIND_WORD[kind]} to {amount:g}bb"
+        elif amount is not None:
+            label = f"{_KIND_WORD[kind]} to {format_number(amount)}bb"
         else:
             label = _KIND_WORD[kind]
         freq = loss = None
         if ev_known and rng.random() < 0.95:
-            if street == "preflop":
-                freq = rng.choice((0.0, 100.0))
-            else:
-                freq = round_pct(rng.uniform(0, 100))
+            if street != "preflop":  # preflop frequencies are never facts
+                freq = round_pct(rng.random() * 100)
         if ev_known and rng.random() < 0.95:
             loss = rng.choice((0.0, rng.randint(0, 20) * 0.05, rng.uniform(0, 7), 0.004))
         raw_losses.append(loss)
@@ -777,7 +790,7 @@ def _random_facts(rng: random.Random) -> DecisionFacts:
         position=rng.choice(("BTN", "BB")),
         pot_bb=maybe(round_bb1(rng.uniform(1, 200))),
         to_call_bb=to_call,
-        equity_pct=maybe(round_pct(rng.uniform(0, 100))),
+        equity_pct=maybe(round_pct(rng.random() * 100)),
         ev_tolerance_bb=(
             round_bb2(rng.uniform(0.1, 0.8))
             if street == "preflop" and ev_known and rng.random() < 0.8
