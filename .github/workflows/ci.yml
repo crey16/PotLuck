@@ -74,6 +74,12 @@ jobs:
       - name: pytest
         run: python -m pytest api -q
 
+      # #61: the coach eval tooling (no engine, no database: stubs only).
+      - name: coach eval tooling
+        run: |
+          python -m pytest scripts/coach-eval -q
+          bash scripts/coach-eval/serve-api.test.sh
+
   solver:
     name: solver (cargo test)
     runs-on: ubuntu-latest

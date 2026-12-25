@@ -1,0 +1,171 @@
+import dataclasses
+import hashlib
+import json
+from collections import Counter
+from pathlib import Path
+
+import pytest
+
+import build_eval_set as bes
+from api import play_solver as ps
+
+HERE = Path(__file__).resolve().parent
+COMMITTED = HERE / "eval-set.json"
+
+
+@pytest.fixture(scope="module")
+def fixture():
+    return bes.load_fixture()
+
+
+@pytest.fixture(scope="module")
+def manifest(fixture):
+    return bes.build(fixture, seed=bes.DEFAULT_SEED)
+
+
+def _postflop(cases):
+    return [c for c in cases if c["street"] != "preflop"]
+
+
+def test_same_seed_is_byte_identical(fixture, manifest):
+    again = bes.build(fixture, seed=bes.DEFAULT_SEED)
+    assert bes.dumps(again) == bes.dumps(manifest)
+    assert bes.dumps(manifest).endswith("\n")
+
+
+def test_a_different_seed_picks_different_cases(fixture, manifest):
+    other = bes.build(fixture, seed=bes.DEFAULT_SEED + 1)
+    assert bes.dumps(other) != bes.dumps(manifest)
+
+
+def test_thirty_cases_with_unique_ids_and_hands(manifest):
+    cases = manifest["cases"]
+    assert len(cases) == 30
+    assert len({c["case_id"] for c in cases}) == 30
+    assert len({c["source_hand_id"] for c in cases}) == 30
+
+
+def test_preflop_quotas(manifest):
+    pre = [c for c in manifest["cases"] if c["street"] == "preflop"]
+    assert len(pre) == 6
+    kinds = Counter(
+        (c["position"], c["chosen_action_code"], c["verdict"], c["chosen_is_best"]) for c in pre
+    )
+    assert kinds[("BTN", "r", "correct", True)] == 1
+    assert kinds[("BB", "c", "correct", True)] == 1
+    folds = [c for c in pre if c["chosen_action_code"] == "f"]
+    assert len(folds) == 4
+    assert sum(1 for c in folds if c["verdict"] == "correct" and not c["chosen_is_best"]) == 1
+    assert sum(1 for c in folds if c["verdict"] == "inaccuracy") == 1
+    blunders = [c for c in folds if c["verdict"] == "blunder"]
+    assert sorted(c["position"] for c in blunders) == ["BB", "BTN"]
+    for c in pre:
+        assert [s["node_path"] for s in c["steps"]] == ["preflop"]
+
+
+def test_postflop_quotas(manifest):
+    post = _postflop(manifest["cases"])
+    assert len(post) == 24
+    assert Counter(c["street"] for c in post) == {"flop": 8, "turn": 8, "river": 8}
+    verdicts = Counter(c["verdict"] for c in post)
+    assert verdicts == {"correct": 9, "acceptable": 3, "inaccuracy": 6, "blunder": 6}
+    correct = [c for c in post if c["verdict"] == "correct"]
+    assert sum(c["chosen_is_best"] for c in correct) >= 3
+    assert sum(not c["chosen_is_best"] for c in correct) >= 2
+    assert sum(c["facing_bet"] for c in post) >= 8
+    assert sum(not c["facing_bet"] for c in post) >= 8
+    assert sum(c["position"] == "BTN" for c in post) >= 8
+    assert sum(c["position"] == "BB" for c in post) >= 8
+    assert len({c["source_hand_id"].split("/")[1].split("#")[0] for c in post}) >= 4
+    assert len({c["hand_class"] for c in post}) >= 5
+
+
+def test_no_ungraded_or_reference(manifest):
+    for c in manifest["cases"]:
+        assert c["verdict"] != "ungraded"
+
+
+def test_split_counts(manifest):
+    cases = manifest["cases"]
+    hold = [c for c in cases if c["split"] == "holdout"]
+    assert len(hold) == 12
+    assert sum(c["split"] == "tune" for c in cases) == 18
+    # 2 preflop + 3 per street, plus 1 acceptable on top (Plan D3).
+    plain = [c for c in hold if c["verdict"] != "acceptable"]
+    assert Counter(c["street"] for c in plain) == {"preflop": 2, "flop": 3, "turn": 3, "river": 3}
+    assert sum(c["verdict"] == "acceptable" for c in hold) == 1
+
+
+def _check_case_against_pack(case):
+    flop, index = ps.parse_source_hand_id(case["source_hand_id"])
+    stable = case["source_hand_id"]
+    saved = []
+    target_seen = False
+    for step in case["steps"]:
+        expected, terminal = ps.next_node_or_end(flop, index, saved)
+        assert terminal is None, f"{case['case_id']}: step after the hand ended"
+        assert expected == ps.stable_node_id(stable, step["node_path"])
+        saved.append((expected, step["action"]))
+        if step["node_path"] == case["node_path"]:
+            assert step["action"] == case["chosen_action_code"]
+            target_seen = True
+    assert target_seen
+    grade = ps.grade_decision(flop, index, case["node_path"], case["chosen_action_code"])
+    assert grade["verdict"] == case["verdict"]
+    assert grade["street"] == case["street"]
+    assert grade["hand_class"] == case["hand_class"]
+    assert grade["board_cards"] == case["board"]
+    return flop, index, saved
+
+
+def test_every_case_regrades_and_follows_the_branch(manifest):
+    for case in manifest["cases"]:
+        flop, index, saved = _check_case_against_pack(case)
+        if case["street"] == "preflop":
+            continue
+        # A postflop case is played through to a terminal.
+        _, terminal = ps.next_node_or_end(flop, index, saved)
+        assert terminal is not None, case["case_id"]
+
+
+def test_postflop_continuation_takes_the_most_frequent_action(manifest):
+    case = _postflop(manifest["cases"])[0]
+    flop, index = ps.parse_source_hand_id(case["source_hand_id"])
+    _, instance = ps.get_hand(flop, index)
+    paths = [s["node_path"] for s in case["steps"]]
+    after = case["steps"][paths.index(case["node_path"]) + 1:]
+    for step in after:
+        node = instance["nodes"]["" if step["node_path"] == "root" else step["node_path"]]
+        best = max(range(len(node["a"])), key=lambda i: (node["f"][i], -i))
+        assert step["action"] == node["a"][best]
+
+
+def test_manifest_records_its_source(fixture, manifest):
+    src = manifest["source"]
+    assert src["solve_pack_id"] == ps.SOLVE_PACK_ID
+    assert src["fixture"] == "loadtest/fixtures/play-hands.json"
+    assert src["fixture_sha256"] == bes.fixture_sha256()
+    assert manifest["seed"] == bes.DEFAULT_SEED
+
+
+def test_an_impossible_quota_fails_clearly(fixture):
+    quotas = dataclasses.replace(bes.DEFAULT_QUOTAS, acceptable=4, correct=8)
+    with pytest.raises(bes.QuotaError, match="acceptable"):
+        bes.build(fixture, seed=bes.DEFAULT_SEED, quotas=quotas)
+
+
+def test_committed_eval_set_is_valid_on_its_own():
+    """The committed manifest must stay valid even if the fixture changes."""
+    manifest = json.loads(COMMITTED.read_text("utf8"))
+    for case in manifest["cases"]:
+        _check_case_against_pack(case)
+    assert len(manifest["cases"]) == 30
+
+
+def test_committed_eval_set_matches_the_builder_while_the_fixture_is_unchanged(manifest):
+    committed = COMMITTED.read_text("utf8")
+    recorded = json.loads(committed)["source"]["fixture_sha256"]
+    current = hashlib.sha256(bes.FIXTURE.read_bytes()).hexdigest()
+    if recorded != current:
+        pytest.skip("fixture changed since the eval set was built; the committed set stands")
+    assert committed == bes.dumps(manifest)

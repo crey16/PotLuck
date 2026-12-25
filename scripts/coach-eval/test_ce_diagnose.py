@@ -1,0 +1,87 @@
+import json
+from pathlib import Path
+
+import pytest
+
+import diagnose
+from api.coach.engine import EngineClient
+from api.coach.testing import FakeEngine, FakeResponse
+
+CASES = json.loads((Path(__file__).resolve().parent / "eval-set.json").read_text())["cases"]
+CASE = next(c for c in CASES if c["street"] == "flop" and c["verdict"] == "correct")
+
+
+@pytest.fixture
+def engine():
+    with FakeEngine("k-test") as fake:
+        yield fake, EngineClient(fake.url, "k-test")
+
+
+def test_reports_the_rejected_text_and_reasons_then_retry_success(engine, capsys):
+    fake, client = engine
+    fake.queue(
+        FakeResponse.ok(" You lost 7.77bb here, a big mistake."),
+        FakeResponse.ok(" You made this decision on the flop."),
+    )
+    result = diagnose.diagnose_case(CASE, "live", client)
+    assert result["source"] == "llm_retry"
+    assert result["text"] == "You made this decision on the flop."
+    first, second = result["attempts"]
+    assert first["ok"] is False
+    assert "7.77bb" in first["unmatched"]
+    assert first["contradictions"]
+    assert first["text"] == "You lost 7.77bb here, a big mistake."
+    assert second["ok"] is True
+    assert [r.json["seed"] for r in fake.requests if r.path == "/generate"] == [0, 1]
+    diagnose.print_case(CASE, "live", result)
+    out = capsys.readouterr().out
+    assert "REJECTED" in out and "7.77bb" in out
+
+
+def test_two_failures_fall_back_to_the_template(engine):
+    fake, client = engine
+    fake.queue(FakeResponse.ok(" It costs 9.99bb."), FakeResponse.ok(" It costs 8.88bb."))
+    result = diagnose.diagnose_case(CASE, "review", client)
+    assert result["source"] == "template"
+    assert len(result["attempts"]) == 2
+    assert result["text"]
+
+
+def test_run_writes_a_rubric_compatible_file(engine, tmp_path):
+    fake, client = engine
+    cases = [c for c in CASES if c["split"] == "tune"][:2]
+    fake.queue(*[FakeResponse.ok(" You made this decision.") for _ in range(4)])
+    out = tmp_path / "diagnose-draft1.json"
+    data = diagnose.run(cases, client, label="draft1", out=out, modes=("live", "review"), echo=False)
+    saved = json.loads(out.read_text())
+    assert saved == data
+    assert saved["label"] == "draft1"
+    assert [c["case_id"] for c in saved["cases"]] == [c["case_id"] for c in cases]
+    assert saved["cases"][0]["live"]["source"] == "llm"
+    assert saved["summary"]["engine_called"] == 4
+    assert saved["summary"]["grounded_first_pct"] == 100.0
+
+
+def test_select_cases_keeps_holdout_out_by_default():
+    tune = diagnose.select_cases(CASES, "tune")
+    assert tune and all(c["split"] == "tune" for c in tune)
+    assert len(diagnose.select_cases(CASES, "all")) == 30
+
+
+def test_wide_sample_is_seeded_and_avoids_eval_hands():
+    a = diagnose.wide_cases(40, seed=5, exclude={c["source_hand_id"] for c in CASES})
+    b = diagnose.wide_cases(40, seed=5, exclude={c["source_hand_id"] for c in CASES})
+    assert a == b and len(a) == 40
+    assert not {c["source_hand_id"] for c in a} & {c["source_hand_id"] for c in CASES}
+    assert len({c["source_hand_id"].split("/")[1].split("#")[0] for c in a}) > 6
+    for c in a:
+        assert c["split"] == "wide"
+        assert c["verdict"] != "ungraded"
+
+
+def test_run_stores_the_facts_text_for_the_rubric(engine, tmp_path):
+    fake, client = engine
+    fake.queue(FakeResponse.ok(" You made this decision."))
+    case = diagnose.wide_cases(1, seed=9)[0]
+    data = diagnose.run([case], client, label="d", out=tmp_path / "d.json", modes=("live",), echo=False)
+    assert data["cases"][0]["facts_text"].startswith("Decision facts")
