@@ -536,3 +536,412 @@ def test_numbers_for_preflop_includes_tolerance():
 def test_numbers_never_contains_none(name):
     numbers = _facts(*ALL_FIXTURES[name]).numbers()
     assert all(isinstance(n, float) and math.isfinite(n) for n in numbers)
+
+
+# ==========================================================================
+# Prompt builder (api/coach/prompt.py)
+# ==========================================================================
+
+from api.coach.prompt import (  # noqa: E402
+    PROMPT_VERSION,
+    SYSTEM_PROMPT,
+    build_messages,
+    generation_params,
+)
+
+
+def _user(name, mode="review"):
+    return build_messages(_facts(*ALL_FIXTURES[name]), mode)[1]["content"]
+
+
+# --------------------------------------------------------------------------
+# Task 8: SYSTEM_PROMPT stability (the engine's prefix cache depends on it)
+# --------------------------------------------------------------------------
+
+# Change both together: any edit to SYSTEM_PROMPT, the user-message format or
+# generation_params must bump PROMPT_VERSION, then re-pin this hash.
+SYSTEM_PROMPT_SHA256 = "86a89b8a11c747c228ba70430c7416a677c5f97ef8076c507e233956ed6866af"
+
+
+def test_system_prompt_is_pinned_to_prompt_version():
+    assert PROMPT_VERSION == "coach-prompt:v1"
+    assert hashlib.sha256(SYSTEM_PROMPT.encode()).hexdigest() == SYSTEM_PROMPT_SHA256
+
+
+def test_system_prompt_is_plain_ascii_without_placeholders():
+    assert SYSTEM_PROMPT.isascii()
+    assert "{" not in SYSTEM_PROMPT and "}" not in SYSTEM_PROMPT
+    assert SYSTEM_PROMPT == SYSTEM_PROMPT.rstrip()
+    assert all(line == line.rstrip() for line in SYSTEM_PROMPT.splitlines())
+
+
+def test_system_message_is_identical_across_modes_and_facts():
+    systems = {
+        json.dumps(build_messages(_facts(*ALL_FIXTURES[name]), mode)[0])
+        for name in ("A", "B")
+        for mode in ("live", "review")
+    }
+    assert systems == {json.dumps({"role": "system", "content": SYSTEM_PROMPT})}
+
+
+def test_build_messages_shape_and_bad_mode():
+    messages = build_messages(_facts(ROW_A, ACTIONS_A), "live")
+    assert [m["role"] for m in messages] == ["system", "user"]
+    with pytest.raises(ValueError):
+        build_messages(_facts(ROW_A, ACTIONS_A), "chat")
+
+
+# --------------------------------------------------------------------------
+# Task 9: goldens
+# --------------------------------------------------------------------------
+
+GOLDEN_A_LIVE = """Decision facts
+Street: flop
+Board: Kd 7h 2s (unpaired, rainbow, disconnected)
+Position: big blind
+Hand: one pair
+Pot: 7.3bb
+To call: 1.8bb
+Equity: 54%
+Graded by: solver
+Your action: Call
+Verdict: Correct
+Why: Call is one of the solver's best options here.
+Options:
+- Fold: solver frequency 0%, costs 2bb
+- Call: solver frequency 58%, best (your action)
+- Raise to 4.5bb: solver frequency 42%, best
+
+Explain this decision to the player in one or two short sentences."""
+
+GOLDEN_B_REVIEW = """Decision facts
+Street: preflop
+Position: button
+Hand: AKs
+Your action: Raise
+Verdict: Not graded
+Why: This decision has no solver grade, so its EV is unknown.
+EV: unknown. Do not mention EV, big blinds lost or which option the solver prefers.
+Options: only your action was recorded.
+
+Explain this decision to the player in no more than four sentences."""
+
+GOLDEN_C_REVIEW = """Decision facts
+Street: flop
+Board: Kd 7h 2s
+Position: button
+Your action: Bet to 3.3bb
+Verdict: Not graded
+Why: This decision has no solver grade, so its EV is unknown.
+EV: unknown. Do not mention EV, big blinds lost or which option the solver prefers.
+Options: only your action was recorded.
+
+Explain this decision to the player in no more than four sentences."""
+
+
+def test_golden_a_live():
+    assert _user("A", "live") == GOLDEN_A_LIVE
+
+
+def test_golden_b_review():
+    assert _user("B", "review") == GOLDEN_B_REVIEW
+
+
+def test_golden_c_review():
+    content = _user("C", "review")
+    assert content == GOLDEN_C_REVIEW
+    assert "0.35" not in content and "31" not in content
+
+
+def test_build_messages_is_pure():
+    facts = _facts(ROW_A, ACTIONS_A)
+    assert build_messages(facts, "review") == build_messages(facts, "review")
+
+
+def test_review_mode_only_changes_the_final_instruction():
+    live = _user("A", "live").splitlines()
+    review = _user("A", "review").splitlines()
+    assert live[:-1] == review[:-1]
+    assert review[-1] == "Explain this decision to the player in no more than four sentences."
+
+
+# --------------------------------------------------------------------------
+# Task 10: nothing unknown is ever rendered
+# --------------------------------------------------------------------------
+
+ALL_NONE_FACTS = DecisionFacts(
+    decision_id="d", street="turn", board=(), hand_class=None,
+    board_texture=None, position="BB", pot_bb=None, to_call_bb=None,
+    equity_pct=None, ev_tolerance_bb=None, verdict="correct",
+    grading_source="solver", alternatives_complete=True,
+    actions=(ActionFact("Call", "call", None, None, None, True, False),),
+)
+
+
+def _all_facts():
+    return [_facts(*fixture) for fixture in ALL_FIXTURES.values()] + [ALL_NONE_FACTS]
+
+
+@pytest.mark.parametrize("mode", ["live", "review"])
+@pytest.mark.parametrize("index", range(len(ALL_FIXTURES) + 1))
+def test_no_none_null_nan_or_braces_rendered(index, mode):
+    content = build_messages(_all_facts()[index], mode)[1]["content"]
+    lowered = content.lower()
+    for bad in ("none", "null", "nan", "{", "}"):
+        assert bad not in lowered, (bad, content)
+
+
+def test_all_none_facts_render_minimal_message():
+    content = build_messages(ALL_NONE_FACTS, "live")[1]["content"]
+    assert content.splitlines()[:5] == [
+        "Decision facts",
+        "Street: turn",
+        "Position: big blind",
+        "Graded by: solver",
+        "Your action: Call",
+    ]
+    assert "Pot:" not in content and "Equity:" not in content
+    assert "- Call (your action)" in content
+
+
+def test_no_chosen_action_is_not_recorded():
+    facts = dataclasses.replace(
+        _facts(ROW_A, ACTIONS_A),
+        actions=tuple(dataclasses.replace(a, is_chosen=False)
+                      for a in _facts(ROW_A, ACTIONS_A).actions),
+    )
+    content = build_messages(facts, "review")[1]["content"]
+    assert "Your action: not recorded" in content
+    assert "(your action)" not in content
+
+
+# --------------------------------------------------------------------------
+# Task 11: EV-unknown guard
+# --------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize("mode", ["live", "review"])
+@pytest.mark.parametrize("name", EV_UNKNOWN_FIXTURES)
+def test_ev_unknown_never_cites_ev(name, mode):
+    content = _user(name, mode)
+    assert "EV: unknown" in content
+    for banned in ("costs", "best", "solver frequency", "%"):
+        assert banned not in content, (banned, content)
+
+
+def test_ev_unknown_complete_options_are_labels_only():
+    content = _user("ungraded")
+    assert "Options:\n- Check (your action)\n- Bet to 3.3bb\n" in content
+    assert "Graded by" not in content
+
+
+def test_reference_with_real_verdict():
+    row = {**ROW_B, "verdict": "correct", "alternatives_complete": True,
+           "board_texture": "preflop"}
+    actions = [
+        _action("r", 0, "Raise to 2.5bb", "raise", 2.5, 1.0, 0.0, True),
+        _action("f", 1, "Fold", "fold", None, 0.0, 2.07, False),
+    ]
+    content = build_messages(_facts(row, actions), "review")[1]["content"]
+    assert "Graded by: reference ranges (approximate)" in content
+    assert "Verdict: Correct" in content
+    assert ("Why: Graded against reference ranges, which are approximations; "
+            "there is no EV for this decision.") in content
+    assert "EV: unknown" in content
+    assert "2.07" not in content and "best" not in content
+
+
+# --------------------------------------------------------------------------
+# Task 12: self-grounding (a cheap stand-in for #56)
+# --------------------------------------------------------------------------
+
+_NUMBER = re.compile(r"\d+(?:\.\d+)?")
+
+
+@pytest.mark.parametrize("mode", ["live", "review"])
+@pytest.mark.parametrize("index", range(len(ALL_FIXTURES) + 1))
+def test_every_rendered_number_is_a_fact(index, mode):
+    facts = _all_facts()[index]
+    lines = build_messages(facts, mode)[1]["content"].splitlines()[:-1]
+    allowed = set(facts.numbers())
+    for line in lines:
+        if line.startswith("Hand: "):
+            continue
+        if line.startswith("Board: "):
+            for card in facts.board:
+                line = line.replace(card, "")
+        for match in _NUMBER.findall(line):
+            assert float(match) in allowed, (match, line)
+
+
+# --------------------------------------------------------------------------
+# Task 13: why-sentences
+# --------------------------------------------------------------------------
+
+
+def _why(name):
+    return next(line for line in _user(name).splitlines() if line.startswith("Why: "))
+
+
+def test_why_preflop_correct_inside_margin():
+    assert _why("32o") == (
+        "Why: It costs 0.05bb against the best option, inside the solver's "
+        "margin of error (0.48bb), so it counts as correct."
+    )
+
+
+def test_why_preflop_correct_over_margin():
+    assert _why("33") == (
+        "Why: It costs 0.37bb against the best option, but after the solver's "
+        "margin of error (0.31bb) the difference is too small to count as a mistake."
+    )
+
+
+def test_why_postflop_acceptable():
+    why = _why("river")
+    assert why == (
+        "Why: The solver also plays this 45% of the time here, and it costs "
+        "0.15bb against the best option."
+    )
+
+
+def test_why_postflop_correct_with_small_loss():
+    row = {**ROW_RIVER, "verdict": "correct"}
+    actions = copy.deepcopy(ACTIONS_RIVER)
+    actions[0]["ev_loss_bb"] = 0.1
+    content = build_messages(_facts(row, actions), "live")[1]["content"]
+    assert ("Why: It costs only 0.1bb against the best option, small enough "
+            "to count as correct.") in content
+
+
+def test_why_postflop_inaccuracy_names_loss():
+    assert _why("mono_river") == "Why: It costs 0.6bb against the best option."
+
+
+def test_why_preflop_inaccuracy_mentions_tolerance():
+    assert _why("A5s") == (
+        "Why: It costs 0.82bb against the best option, even after the "
+        "solver's margin of error (0.31bb)."
+    )
+
+
+def test_why_chosen_is_sole_best():
+    row, actions = _preflop_btn("AKs", 0.0, 2.07, 0.368, "correct", chosen="r")
+    content = build_messages(_facts(row, actions), "review")[1]["content"]
+    assert "Why: Raise to 2.5bb is the solver's best option here." in content
+
+
+def test_loss_that_rounds_to_zero_says_almost_nothing():
+    content = _user("tiny")
+    assert ("Why: It costs almost nothing against the best option, inside the "
+            "solver's margin of error (0.29bb), so it counts as correct.") in content
+    assert "- Fold: costs almost nothing (your action)" in content
+    assert not re.search(r"(?<![\d.])0bb", content)
+
+
+# --------------------------------------------------------------------------
+# Task 14: rendering details
+# --------------------------------------------------------------------------
+
+
+def test_preflop_options_have_no_frequencies():
+    content = _user("33")
+    assert "Options:\n- Raise to 2.5bb: best\n- Fold: costs 0.37bb (your action)\n" in content
+    assert "frequency" not in content and "%" not in content
+
+
+def test_preflop_texture_never_rendered():
+    content = _user("33")
+    assert "Board:" not in content and "preflop)" not in content
+
+
+def test_river_monotone_reads_flush_possible():
+    content = _user("mono_river")
+    assert "Board: Kd 7h 2s 8d 6d (unpaired, flush possible, disconnected)" in content
+    assert "monotone" not in content
+
+
+def test_flop_monotone_stays_monotone():
+    row = {**ROW_A, "board_cards": ["Kd", "7d", "2d"],
+           "board_texture": "unpaired_monotone_disconnected"}
+    content = build_messages(_facts(row, ACTIONS_A), "live")[1]["content"]
+    assert "Board: Kd 7d 2d (unpaired, monotone, disconnected)" in content
+
+
+def test_trips_texture_words():
+    row = {**ROW_A, "board_cards": ["Kd", "Kh", "Ks"],
+           "board_texture": "trips_rainbow_connected"}
+    content = build_messages(_facts(row, ACTIONS_A), "live")[1]["content"]
+    assert "Board: Kd Kh Ks (trips on board, rainbow, connected)" in content
+
+
+@pytest.mark.parametrize("texture", ["unpaired_rainbow", "wet_rainbow_connected",
+                                     "unpaired_rainbow_connected_extra", ""])
+def test_unknown_texture_is_omitted(texture):
+    row = {**ROW_A, "board_texture": texture}
+    content = build_messages(_facts(row, ACTIONS_A), "live")[1]["content"]
+    assert "Board: Kd 7h 2s\n" in content
+
+
+def test_nothing_to_call():
+    assert "To call: nothing, no bet to face" in _user("mono_river")
+
+
+@pytest.mark.parametrize(
+    "code, kind, amount, expected",
+    [
+        ("B33", "bet", 3.3, "Bet to 3.3bb"),
+        ("R25", "raise", None, "Raise"),
+        ("A897", "all_in", 89.7, "All In to 89.7bb"),
+        ("X", "check", None, "Check"),
+        ("F", "fold", None, "Fold"),
+        ("c", "call", None, "Call"),
+    ],
+)
+def test_raw_code_labels_are_humanised(code, kind, amount, expected):
+    content = build_messages(
+        _facts(ROW_C, [_action(code, 0, code, kind, amount, None, None, True)]),
+        "review",
+    )[1]["content"]
+    assert f"Your action: {expected}\n" in content
+
+
+def test_real_labels_are_not_rewritten():
+    assert "- Raise to 4.5bb: solver frequency 42%, best" in _user("A")
+
+
+# --------------------------------------------------------------------------
+# Task 15: generation_params
+# --------------------------------------------------------------------------
+
+
+def test_generation_params_keys_match_engine_client():
+    for mode in ("live", "review"):
+        assert set(generation_params(mode)) == {"max_tokens", "temperature", "stop", "seed"}
+
+
+def test_generation_params_values():
+    live = generation_params("live")
+    review = generation_params("review")
+    assert live["max_tokens"] == 50 and review["max_tokens"] == 120
+    assert live["temperature"] == review["temperature"] == 0.2
+    assert live["stop"] == ["\n\n", "<|im_end|>", "<|im_start|>", "Decision facts"]
+    assert len(live["stop"]) <= 16
+    assert live["seed"] == 0
+
+
+def test_generation_params_retry_changes_seed():
+    assert generation_params("live", attempt=1)["seed"] == 1
+    assert generation_params("review", attempt=2)["seed"] == 2
+
+
+def test_generation_params_rejects_bad_input():
+    with pytest.raises(ValueError):
+        generation_params("chat")
+    with pytest.raises(ValueError):
+        generation_params("live", attempt=-1)
+
+
+def test_generation_params_returns_fresh_lists():
+    generation_params("live")["stop"].append("x")
+    assert "x" not in generation_params("live")["stop"]
