@@ -159,13 +159,73 @@ def test_committed_eval_set_is_valid_on_its_own():
     manifest = json.loads(COMMITTED.read_text("utf8"))
     for case in manifest["cases"]:
         _check_case_against_pack(case)
-    assert len(manifest["cases"]) == 30
+    assert len(manifest["cases"]) == 60
 
 
-def test_committed_eval_set_matches_the_builder_while_the_fixture_is_unchanged(manifest):
+# --------------------------------------------------------------------------
+# #78: a fresh holdout, from fixture hands #61 never used
+# --------------------------------------------------------------------------
+
+
+@pytest.fixture(scope="module")
+def full(fixture):
+    return bes.build_manifest(fixture)
+
+
+def _fresh(full):
+    return [c for c in full["cases"] if c["split"] == "fresh"]
+
+
+def test_full_manifest_keeps_the_61_cases_byte_for_byte(manifest, full):
+    assert full["cases"][:30] == manifest["cases"]
+    assert full["format"] == "coach-eval-set:v2"
+    assert full["seed"] == bes.DEFAULT_SEED
+
+
+def test_fresh_holdout_is_thirty_cases_on_hands_61_never_saw(full):
+    fresh = _fresh(full)
+    assert len(fresh) == 30
+    assert full["cases"][30:] == fresh
+    seen = {c["source_hand_id"] for c in full["cases"][:30]}
+    seen |= {c["source_hand_id"] for c in bes.wide_cases(200, seed=bes.SEEN_WIDE_SEED, exclude=seen)}
+    hands = {c["source_hand_id"] for c in fresh}
+    assert len(hands) == 30
+    assert not hands & seen
+
+
+def test_fresh_case_ids_never_collide_with_the_61_ids(full):
+    ids = [c["case_id"] for c in full["cases"]]
+    assert len(set(ids)) == 60
+    assert all(c["case_id"].startswith("fresh-") for c in _fresh(full))
+
+
+def test_fresh_quotas(full):
+    fresh = _fresh(full)
+    pre = [c for c in fresh if c["street"] == "preflop"]
+    assert sorted(c["preflop_slot"] for c in pre) == sorted(s[0] for s in bes.PREFLOP_SLOTS)
+    post = _postflop(fresh)
+    assert Counter(c["street"] for c in post) == {"flop": 8, "turn": 8, "river": 8}
+    # The fixture's only acceptable options are all in the #61 set.
+    assert Counter(c["verdict"] for c in post) == {"correct": 10, "inaccuracy": 7, "blunder": 7}
+    correct = [c for c in post if c["verdict"] == "correct"]
+    assert sum(c["chosen_is_best"] for c in correct) >= 3
+    assert sum(not c["chosen_is_best"] for c in correct) >= 2
+
+
+def test_fresh_cases_regrade_and_follow_the_branch(full):
+    for case in _fresh(full):
+        _check_case_against_pack(case)
+
+
+def test_full_manifest_records_the_fresh_build(full):
+    assert full["fresh"]["seed"] == bes.FRESH_SEED
+    assert full["fresh"]["excludes"] == ["the 30 #61 cases", f"the #61 wide sample (seed {bes.SEEN_WIDE_SEED})"]
+
+
+def test_committed_eval_set_matches_the_builder_while_the_fixture_is_unchanged(full):
     committed = COMMITTED.read_text("utf8")
     recorded = json.loads(committed)["source"]["fixture_sha256"]
     current = hashlib.sha256(bes.FIXTURE.read_bytes()).hexdigest()
     if recorded != current:
         pytest.skip("fixture changed since the eval set was built; the committed set stands")
-    assert committed == bes.dumps(manifest)
+    assert committed == bes.dumps(full)

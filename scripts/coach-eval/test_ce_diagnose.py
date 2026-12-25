@@ -65,7 +65,24 @@ def test_run_writes_a_rubric_compatible_file(engine, tmp_path):
 def test_select_cases_keeps_holdout_out_by_default():
     tune = diagnose.select_cases(CASES, "tune")
     assert tune and all(c["split"] == "tune" for c in tune)
-    assert len(diagnose.select_cases(CASES, "all")) == 30
+    assert len(diagnose.select_cases(CASES, "all")) == 60
+
+
+def test_select_cases_fresh_is_the_78_holdout():
+    fresh = diagnose.select_cases(CASES, "fresh")
+    assert len(fresh) == 30 and all(c["case_id"].startswith("fresh-") for c in fresh)
+
+
+def test_unseen_wide_sample_avoids_every_eval_hand_and_the_61_wide_sample():
+    import build_eval_set as bes
+
+    old = {c["source_hand_id"] for c in CASES[:30]}
+    seen_wide = {c["source_hand_id"] for c in bes.wide_cases(200, seed=200, exclude=old)}
+    sample = diagnose.unseen_wide_cases(200, seed=78, cases=CASES)
+    hands = {c["source_hand_id"] for c in sample}
+    assert len(sample) == 200 and len(hands) == 200
+    assert not hands & {c["source_hand_id"] for c in CASES}
+    assert not hands & seen_wide
 
 
 def test_wide_sample_is_seeded_and_avoids_eval_hands():

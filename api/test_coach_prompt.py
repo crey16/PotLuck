@@ -750,11 +750,11 @@ def _user(name, mode="review"):
 
 # Change both together: any edit to SYSTEM_PROMPT, the user-message format or
 # generation_params must bump PROMPT_VERSION, then re-pin this hash.
-SYSTEM_PROMPT_SHA256 = "86a89b8a11c747c228ba70430c7416a677c5f97ef8076c507e233956ed6866af"
+SYSTEM_PROMPT_SHA256 = "4e9dc7682ba4d213e68fa06d234ad3cb727b86a46cae797d953a2a40fbc721ad"
 
 
 def test_system_prompt_is_pinned_to_prompt_version():
-    assert PROMPT_VERSION == "coach-prompt:v1"
+    assert PROMPT_VERSION == "coach-prompt:v2"
     assert hashlib.sha256(SYSTEM_PROMPT.encode()).hexdigest() == SYSTEM_PROMPT_SHA256
 
 
@@ -802,7 +802,7 @@ Options:
 - Call: solver frequency 58.4%, best (your action)
 - Raise to 4.5bb: solver frequency 41.6%, best
 
-Explain this decision to the player in one or two short sentences."""
+In one or two short sentences, tell the player what they did, the verdict and the reason in the Why line. Do not name any other option."""
 
 GOLDEN_B_REVIEW = """Decision facts
 Street: preflop
@@ -814,7 +814,7 @@ Why: This decision has no solver grade, so its EV is unknown.
 EV: unknown. Do not mention EV, big blinds lost or which option the solver prefers.
 Options: only your action was recorded.
 
-Explain this decision to the player in no more than four sentences."""
+In no more than four sentences, tell the player what they did, the verdict and the reason in the Why line. Do not name any other option."""
 
 GOLDEN_C_REVIEW = """Decision facts
 Street: flop
@@ -826,7 +826,7 @@ Why: This decision has no solver grade, so its EV is unknown.
 EV: unknown. Do not mention EV, big blinds lost or which option the solver prefers.
 Options: only your action was recorded.
 
-Explain this decision to the player in no more than four sentences."""
+In no more than four sentences, tell the player what they did, the verdict and the reason in the Why line. Do not name any other option."""
 
 
 def test_golden_a_live():
@@ -852,7 +852,85 @@ def test_review_mode_only_changes_the_final_instruction():
     live = _user("A", "live").splitlines()
     review = _user("A", "review").splitlines()
     assert live[:-1] == review[:-1]
-    assert review[-1] == "Explain this decision to the player in no more than four sentences."
+    assert review[-1] == (
+        "In no more than four sentences, tell the player what they did, the verdict "
+        "and the reason in the Why line. Do not name any other option."
+    )
+
+
+# --------------------------------------------------------------------------
+# #78: the final instruction names the best option only when EV says so
+# --------------------------------------------------------------------------
+
+
+def _instruction(facts, mode="review"):
+    return build_messages(facts, mode)[1]["content"].splitlines()[-1]
+
+
+@pytest.mark.parametrize("mode, start", [
+    ("live", "In one or two short sentences, "),
+    ("review", "In no more than four sentences, "),
+])
+def test_non_best_action_names_the_solvers_best_option(mode, start):
+    assert _instruction(_facts(ROW_RIVER, ACTIONS_RIVER), mode) == (
+        f"{start}tell the player what they did, the verdict and the reason in the "
+        "Why line, and that the solver's best option was Call, not Fold."
+    )
+
+
+def test_tied_best_options_are_all_named():
+    actions = [{**a, "is_chosen": a["action_code"] == "F"} for a in ACTIONS_A]
+    row = {**ROW_A, "verdict": "blunder"}
+    assert _instruction(_facts(row, actions)).endswith(
+        "and that the solver's best options were Call and Raise to 4.5bb, not Fold."
+    )
+
+
+def test_preflop_fold_blunder_names_the_call_it_should_be_compared_with():
+    """#61 preflop-06: the model called the player's Fold "the best"."""
+    row = {**ROW_33, "position": "BB", "hand_class": "A7o", "verdict": "blunder",
+           "action_context": {**ROW_33["action_context"], "notation": "A7o",
+                              "facing_action": "raise", "available_action_codes": ["c", "f"],
+                              "ev_standard_error_bb": 0.43}}
+    actions = [
+        _action("c", 0, "Call", "call", None, 1.0, 0.0, False),
+        _action("f", 1, "Fold", "fold", None, 0.0, 1.62, True),
+    ]
+    assert _instruction(_facts(row, actions)).endswith(
+        "and that the solver's best option was Call, not Fold."
+    )
+
+
+@pytest.mark.parametrize("mode", ["live", "review"])
+def test_best_action_does_not_name_another_option(mode):
+    assert _instruction(_facts(ROW_A, ACTIONS_A), mode).endswith(
+        "the verdict and the reason in the Why line. Do not name any other option."
+    )
+
+
+@pytest.mark.parametrize("mode", ["live", "review"])
+@pytest.mark.parametrize("row, actions", [
+    (ROW_B, ACTIONS_B),
+    (ROW_C, ACTIONS_C),
+    (ROW_UNGRADED, ACTIONS_UNGRADED),
+    ({**ROW_B, "verdict": "correct", "alternatives_complete": True, "board_texture": "preflop"}, [
+        _action("r", 0, "Raise to 2.5bb", "raise", 2.5, 1.0, 0.0, True),
+        _action("f", 1, "Fold", "fold", None, 0.0, 2.07, False),
+    ]),
+    ({**ROW_RIVER, "alternatives_complete": False}, ACTIONS_RIVER),
+], ids=["legacy-preflop", "legacy-flop", "ungraded", "reference-correct", "incomplete-options"])
+def test_no_comparison_when_the_best_option_is_unknown(row, actions, mode):
+    instruction = _instruction(_facts(row, actions), mode)
+    assert instruction.endswith("Do not name any other option.")
+    for banned in ("best", "better", "prefer", "solver"):
+        assert banned not in instruction.lower(), (banned, instruction)
+
+
+@pytest.mark.parametrize("mode", ["live", "review"])
+def test_nothing_says_marked_best(mode):
+    assert "marked" not in SYSTEM_PROMPT
+    for facts in _numbers_fixtures():
+        assert "marked" not in build_messages(facts, mode)[1]["content"]
 
 
 # --------------------------------------------------------------------------
@@ -1150,7 +1228,8 @@ def test_generation_params_keys_match_engine_client():
 def test_generation_params_values():
     live = generation_params("live")
     review = generation_params("review")
-    assert live["max_tokens"] == 50 and review["max_tokens"] == 120
+    # #78: live was 50; 15 of 90 #61 live replies hit it.
+    assert live["max_tokens"] == 64 and review["max_tokens"] == 120
     assert live["temperature"] == review["temperature"] == 0.2
     assert live["stop"] == ["\n\n", "<|im_end|>", "<|im_start|>", "Decision facts"]
     assert len(live["stop"]) <= 16

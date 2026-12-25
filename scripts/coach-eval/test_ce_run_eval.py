@@ -7,7 +7,9 @@ import run_eval
 from client import CallResult
 
 HERE = Path(__file__).resolve().parent
-CASES = json.loads((HERE / "eval-set.json").read_text())["cases"]
+# The #61 cases: the counts below were written for 30.
+ALL_CASES = json.loads((HERE / "eval-set.json").read_text())["cases"]
+CASES = ALL_CASES[:30]
 DECISIONS = {c["case_id"]: f"dec-{i:02d}" for i, c in enumerate(CASES)}
 WARMUP = "dec-warm"
 
@@ -175,3 +177,10 @@ def test_restart_mode_gives_every_pass_a_cold_engine(tmp_path):
     assert run["metadata"]["engine_restart_per_pass"] is True
     assert run["summary"]["all"]["calls"] == 120
     assert run["cache_hit"]["cached"] == 60
+
+
+def test_select_split_keeps_only_that_split_and_all_keeps_everything():
+    fresh = run_eval.select_split(ALL_CASES, "fresh")
+    assert len(fresh) == 30 and {c["split"] for c in fresh} == {"fresh"}
+    assert run_eval.select_split(ALL_CASES, "all") == ALL_CASES
+    assert run_eval.select_split(ALL_CASES, "61") == CASES

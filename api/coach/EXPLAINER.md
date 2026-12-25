@@ -82,14 +82,19 @@ EV loss. The rules:
   nothing is derived (no "obviously 4bb" preflop pot, no absolute EV).
 - **EV is citable only when the solver graded the decision.** For a
   reference-graded or ungraded decision the prompt says the EV is unknown
-  and shows no frequency, loss or "best" option.
+  and shows no frequency, loss or "best" option, and its final instruction
+  says "Do not name any other option".
 - **Numbers render exactly as the review table renders them** (two decimals
   for losses, one for pots and percentages, JavaScript's rounding), because
   the player reads the coach next to that table.
 
 The prompt (`api/coach/prompt.py`) is one fixed system message, identical for
 every request so the engine's prefix cache reuses it, plus a user message
-holding only the facts and a length rule.
+holding only the facts and a final instruction. Since v2 (#78) that
+instruction says what to cover: what the player did, the verdict and the
+reason in the Why line. When EV is known and the player's action was not
+best, it also names the solver's best option, e.g. "the solver's best option
+was Call, not Fold". Live notes may run to 64 tokens, reviews to 120.
 
 ## Grounding, retry, template
 
@@ -138,8 +143,10 @@ Each request has a fixed budget, and parallel requests on one local engine
 slow each other into timeouts (every timeout is a 503, and a 503 hides the
 coach). So each page sends **one coach request at a time**: review requests
 queue, and the live note keeps only the newest pending one. On the development
-CPU (#61's eval) the server time for a live note was 1.14 s at p50 and 1.43 s
-at p95, and for a review 1.67 s and 2.56 s, well inside both budgets. A cold
+CPU, with prompt v2 on #78's fresh holdout, the server time for a live note
+was 1.21 s at p50 and 1.45 s at p95, and for a review 1.28 s and 1.55 s, well
+inside both budgets. With v1 in #61's eval it was 1.14/1.43 s live and
+1.67/2.56 s review. A cold
 first call takes about 2.7 s, which is why the E2E warms the engine up first.
 
 ## When the coach hides
@@ -197,17 +204,18 @@ the prompt, the model's text, the user id or the key.
   the engine's documented API, including its errors. The client side has
   `lib/play/coach.test.ts`, `lib/play/coachLive.test.ts` and component tests.
   All run in CI.
-- **The eval (#61):** 30 real decisions, each sent to the real engine three
-  times per mode, scored for grounding, retries, templates and latency, plus
-  a blind rubric ([`scripts/coach-eval/`](../../scripts/coach-eval/README.md);
-  results in [`results/2026-12-25.md`](../../scripts/coach-eval/results/2026-12-25.md)).
-  With prompt v1: grounded on the first try 96.7% live and 93.3% in review,
-  100% after the retry, 0% template fallback. The rubric scored 58% of texts
-  faithful to the facts and 42% free of invented reasons: the numbers are
-  safe, the reasoning around them is often thin or made up. A tuned prompt
-  scored better on both but was not shipped, because its review instruction
-  broke the unknown-EV rule; [#78](https://github.com/crey16/PotLuck/issues/78)
-  is the next attempt (prompt v2).
+- **The eval (#61, #78):** real decisions, each sent to the real engine three
+  times per mode and scored for grounding, retries, templates and latency,
+  plus a blind rubric by an independent reviewer
+  ([`scripts/coach-eval/`](../../scripts/coach-eval/README.md)).
+  - **Prompt v1** ([#61 results](../../scripts/coach-eval/results/2026-12-25.md)):
+    - on 30 decisions it was grounded on the first try 96.7% live and 93.3% in review;
+    - the rubric scored only 58% of its texts faithful to the facts and 42% free of invented reasons: safe numbers, thin or made-up reasoning;
+    - a tuned prompt was not shipped, because it broke the unknown-EV rule.
+  - **Prompt v2** ([#78 results](../../scripts/coach-eval/results/2026-12-25-prompt-v2.md), current):
+    - the final instruction now says exactly what to cover, and names the solver's best option only when EV is known and the player's action was not best;
+    - on a fresh 30-decision holdout, against v1: grounded after the retry 96.7% → 100%, template fallback 3.3% → 0%, rubric faithful 50% → 87%, free of invented reasons 30% → 90%, clear 38% → 65%;
+    - it still sometimes says the player checked when they bet, and sometimes pads a correct play with "pot odds".
 - **The end-to-end run (#62):** the real engine, `dev:local` and Chrome, with
   the engine up, stopped, restarted and unconfigured
   ([`scripts/coach-e2e/`](../../scripts/coach-e2e/README.md)). Manual, not in CI.

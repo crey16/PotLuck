@@ -50,6 +50,12 @@ OUT = HERE / "eval-set.json"
 DEFAULT_SEED = 61
 MAX_ATTEMPTS = 500
 FORMAT = "coach-eval-set:v1"
+FULL_FORMAT = "coach-eval-set:v2"
+#: #78's fresh holdout: its seed, and the seed of #61's 200-decision wide
+#: sample, whose hands the fresh holdout must also avoid.
+FRESH_SEED = 78
+SEEN_WIDE_SEED = 200
+SEEN_WIDE_N = 200
 STREETS = ("flop", "turn", "river")
 
 
@@ -85,6 +91,10 @@ class Quotas:
 
 
 DEFAULT_QUOTAS = Quotas()
+
+#: The fresh holdout has no acceptable cases: the fixture's only three
+#: acceptable options are all in the #61 set.
+FRESH_QUOTAS = Quotas(correct=10, acceptable=0, inaccuracy=7, blunder=7)
 
 #: (name, position, action, verdict, chosen_is_best) for the 6 preflop slots.
 PREFLOP_SLOTS = (
@@ -357,20 +367,92 @@ def build(fixture: dict, *, seed: int = DEFAULT_SEED, quotas: Quotas = DEFAULT_Q
     raise QuotaError(f"no selection met every quota in {MAX_ATTEMPTS} attempts (seed {seed})")
 
 
+def wide_cases(n: int, *, seed: int = SEEN_WIDE_SEED, exclude: set[str] = frozenset()) -> list[dict]:
+    """``n`` random decisions over every pack flop (seeded, no excluded hand)."""
+    rng = random.Random(f"wide:{seed}")
+    flops = [(e["flop"], e["instances"]) for e in ps.load_manifest()["flops"]]
+    out: list[dict] = []
+    seen: set[str] = set(exclude)
+    while len(out) < n:
+        flop, count = rng.choice(flops)
+        index = rng.randrange(count)
+        hand_id = ps.source_hand_id(flop, index)
+        if hand_id in seen:
+            continue
+        seen.add(hand_id)
+        _, instance = ps.get_hand(flop, index)
+        position = "BTN" if instance["hero"] == 1 else "BB"
+        if rng.random() < 0.2:
+            node_path = "preflop"
+            action = rng.choice(("r", "f") if position == "BTN" else ("c", "f"))
+        else:
+            path = rng.choice(sorted(instance["nodes"]))
+            node_path = "root" if path == "" else path
+            action = rng.choice(instance["nodes"][path]["a"])
+        grade = ps.grade_decision(flop, index, node_path, action)
+        case = _case(hand_id, position, [], grade)
+        case.update(case_id=f"wide-{len(out) + 1:03d}", split="wide")
+        out.append(case)
+    return out
+
+
+def build_fresh(fixture: dict, exclude: set[str], *, seed: int = FRESH_SEED,
+                quotas: Quotas = FRESH_QUOTAS) -> tuple[list[dict], int]:
+    """#78's fresh holdout: the #61 quotas (minus acceptable) on unseen hands."""
+    post_all = [c for c in postflop_candidates(fixture) if c["source_hand_id"] not in exclude]
+    pre_all = [c for c in preflop_candidates(fixture) if c["source_hand_id"] not in exclude]
+    _precheck(post_all, pre_all, quotas)
+    for attempt in range(MAX_ATTEMPTS):
+        rng = random.Random(f"fresh:{seed}:{attempt}")
+        post = _pick_postflop(post_all, rng, quotas, set())
+        if post is None:
+            continue
+        pre = _pick_preflop(pre_all, rng, {c["source_hand_id"] for c in post})
+        if pre is None:
+            continue
+        order = {s: i for i, s in enumerate(("preflop", *STREETS))}
+        post = sorted((dict(c) for c in post),
+                      key=lambda c: (order[c["street"]], c["verdict"], c["source_hand_id"], c["node_path"]))
+        counters: Counter = Counter()
+        cases = [dict(c) for c in pre] + post
+        for c in cases:
+            counters[c["street"]] += 1
+            c["case_id"] = f"fresh-{c['street']}-{counters[c['street']]:02d}"
+            c["split"] = "fresh"
+        return cases, attempt
+    raise QuotaError(f"no fresh selection met every quota in {MAX_ATTEMPTS} attempts (seed {seed})")
+
+
+def build_manifest(fixture: dict) -> dict:
+    """The committed eval set: #61's 30 cases, then #78's 30 fresh-holdout cases."""
+    manifest = build(fixture, seed=DEFAULT_SEED)
+    seen = {c["source_hand_id"] for c in manifest["cases"]}
+    seen |= {c["source_hand_id"] for c in wide_cases(SEEN_WIDE_N, seed=SEEN_WIDE_SEED, exclude=seen)}
+    fresh, attempt = build_fresh(fixture, seen)
+    manifest["format"] = FULL_FORMAT
+    manifest["cases"] = manifest["cases"] + fresh
+    manifest["fresh"] = {
+        "seed": FRESH_SEED,
+        "attempt": attempt,
+        "excludes": ["the 30 #61 cases", f"the #61 wide sample (seed {SEEN_WIDE_SEED})"],
+        "note": "split 'fresh' is #78's holdout; #61's tune and holdout splits have both been seen",
+    }
+    return manifest
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
-    parser.add_argument("--seed", type=int, default=DEFAULT_SEED)
     parser.add_argument("--out", type=Path, default=OUT)
     parser.add_argument("--check", action="store_true", help="exit 1 if the output would change")
     args = parser.parse_args(argv)
-    text = dumps(build(load_fixture(), seed=args.seed))
+    text = dumps(build_manifest(load_fixture()))
     if args.check:
         same = args.out.exists() and args.out.read_text("utf8") == text
         print("eval set is up to date" if same else "eval set would change")
         return 0 if same else 1
     args.out.write_text(text, "utf8")
     manifest = json.loads(text)
-    print(f"wrote {len(manifest['cases'])} cases to {args.out.name} (seed {args.seed})")
+    print(f"wrote {len(manifest['cases'])} cases to {args.out.name}")
     return 0
 
 

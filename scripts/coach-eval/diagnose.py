@@ -23,7 +23,6 @@ from __future__ import annotations
 import argparse
 import json
 import os
-import random
 import sys
 import time
 from pathlib import Path
@@ -36,7 +35,6 @@ if str(ROOT) not in sys.path:
 import build_eval_set  # noqa: E402
 import casefacts  # noqa: E402
 import metrics  # noqa: E402
-from api import play_solver as ps  # noqa: E402
 from api.coach.engine import EngineClient  # noqa: E402
 from api.coach.grounding import check, clean, template_explanation  # noqa: E402
 from api.coach.prompt import PROMPT_VERSION, build_messages, generation_params  # noqa: E402
@@ -97,33 +95,21 @@ def select_cases(cases: list[dict], split: str) -> list[dict]:
     return cases if split == "all" else [c for c in cases if c["split"] == split]
 
 
-def wide_cases(n: int, *, seed: int = 200, exclude: set[str] = frozenset()) -> list[dict]:
-    """``n`` random decisions over every pack flop (seeded, no excluded hand)."""
-    rng = random.Random(f"wide:{seed}")
-    flops = [(e["flop"], e["instances"]) for e in ps.load_manifest()["flops"]]
-    out: list[dict] = []
-    seen: set[str] = set(exclude)
-    while len(out) < n:
-        flop, count = rng.choice(flops)
-        index = rng.randrange(count)
-        hand_id = ps.source_hand_id(flop, index)
-        if hand_id in seen:
-            continue
-        seen.add(hand_id)
-        _, instance = ps.get_hand(flop, index)
-        position = "BTN" if instance["hero"] == 1 else "BB"
-        if rng.random() < 0.2:
-            node_path = "preflop"
-            action = rng.choice(("r", "f") if position == "BTN" else ("c", "f"))
-        else:
-            path = rng.choice(sorted(instance["nodes"]))
-            node_path = "root" if path == "" else path
-            action = rng.choice(instance["nodes"][path]["a"])
-        grade = ps.grade_decision(flop, index, node_path, action)
-        case = build_eval_set._case(hand_id, position, [], grade)
-        case.update(case_id=f"wide-{len(out) + 1:03d}", split="wide")
-        out.append(case)
-    return out
+wide_cases = build_eval_set.wide_cases
+
+
+def unseen_wide_cases(n: int, *, seed: int, cases: list[dict]) -> list[dict]:
+    """A wide sample on hands no eval case and no earlier wide check has used.
+
+    #61's sample (seed 200) has been read, so any other seed also skips it.
+    """
+    exclude = {c["source_hand_id"] for c in cases}
+    if seed != build_eval_set.SEEN_WIDE_SEED:
+        old = {c["source_hand_id"] for c in cases if not c["case_id"].startswith("fresh-")}
+        seen = build_eval_set.wide_cases(build_eval_set.SEEN_WIDE_N, seed=build_eval_set.SEEN_WIDE_SEED,
+                                         exclude=old)
+        exclude |= {c["source_hand_id"] for c in seen}
+    return build_eval_set.wide_cases(n, seed=seed, exclude=exclude)
 
 
 def _sample(case: dict, mode: str, result: dict) -> dict:
@@ -174,8 +160,10 @@ def main(argv: list[str] | None = None) -> int:
 
     parser = argparse.ArgumentParser(description="Diagnose coach texts in-process (tuning only).")
     parser.add_argument("--label", required=True, help="e.g. v1, draft1")
-    parser.add_argument("--split", choices=("tune", "holdout", "all"), default="tune")
+    parser.add_argument("--split", choices=("tune", "holdout", "fresh", "all"), default="tune")
     parser.add_argument("--wide", type=int, default=0, help="N random pack decisions instead")
+    parser.add_argument("--wide-seed", type=int, default=build_eval_set.FRESH_SEED,
+                        help="seed of the wide sample (#61 used 200; any other seed skips those hands)")
     parser.add_argument("--mode", choices=("live", "review", "both"), default="both")
     parser.add_argument("--engine-url", default=os.environ.get("ENGINE_URL", "http://127.0.0.1:8090"))
     parser.add_argument("--key-file", type=Path, help="file holding ENGINE_API_KEY (mode 600)")
@@ -190,8 +178,8 @@ def main(argv: list[str] | None = None) -> int:
     engine = EngineClient(args.engine_url, key)
     all_cases = json.loads((HERE / "eval-set.json").read_text("utf8"))["cases"]
     if args.wide:
-        cases = wide_cases(args.wide, exclude={c["source_hand_id"] for c in all_cases})
-        suffix = f"-wide{args.wide}"
+        cases = unseen_wide_cases(args.wide, seed=args.wide_seed, cases=all_cases)
+        suffix = f"-wide{args.wide}-s{args.wide_seed}"
     else:
         cases = select_cases(all_cases, args.split)
         suffix = "" if args.split == "tune" else f"-{args.split}"
