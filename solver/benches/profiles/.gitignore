@@ -1,0 +1,4 @@
+# Raw profiles are large and machine-specific; only the flamegraph SVG is tracked.
+*
+!.gitignore
+!*.svg

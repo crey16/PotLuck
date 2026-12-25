@@ -86,3 +86,9 @@ jobs:
       # The crate has no #[test]s today, so this is a compile check of the
       # offline solver (and its pinned git dependency) against Cargo.lock.
       - run: cargo test --locked
+
+      # `cargo test` does not build [[bench]] targets, so compile the criterion
+      # bench (benches/solve.rs) explicitly. benches/equivalence.sh is NOT run
+      # here: its baseline was made on arm64 macOS, and bitwise identity is not
+      # guaranteed on x86_64 Linux. It stays a local gate (see PROFILING.md).
+      - run: cargo bench --no-run --locked
