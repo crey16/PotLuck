@@ -13,7 +13,7 @@ the reserved number and marks the row below as written.
 | 0014 | #14 | Home game player self-entry | applied 2026-12-23 |
 | 0015 | #15 | Live-session realtime publication | applied 2026-12-23 |
 | 0016 | games-grants | Narrow anon/authenticated grants on the 0010/0011 games tables | applied by 2026-12-23 |
-| 0017 | — | spare | unclaimed |
+| 0017 | #57 | Coach explanation cache (coach_explanations) | written; local only; NOT applied to production |
 | 0018 | — | spare | unclaimed |
 | 0019 | — | spare | unclaimed |
 

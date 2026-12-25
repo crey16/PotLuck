@@ -21,7 +21,8 @@ npm run dev:local       # Next on http://localhost:3100, API on :8011
 #   player2@potluck.local - passwords are in .env.localdev.users
 npm run localdb:reset   # wipe the local DB back to migrations + seed, recreate users with NEW passwords
 npm run localdb:down    # stop (keeps data); add -- --purge to delete the data too
-npm run test:localdb    # guard, shared-state and users tests (no Docker needed)
+npm run test:localdb    # guard, shared-state, migration-ledger and users tests (no Docker needed)
+bash scripts/localdb/apply-migration.sh supabase/migrations/NNNN_name.sql   # add ONE new migration, keep data and passwords
 ```
 
 The first `localdb:up` downloads the Supabase images (a few GB).
@@ -62,8 +63,30 @@ can run `npm run localdb:up`, even at the same time:
   that are missing are created with the stored passwords. Only `localdb:reset`
   issues new passwords, and every worktree sees them through its symlink.
 - The stack serves the migrations of whichever worktree started it (or last ran
-  `localdb:reset`). A branch that adds a migration should run `localdb:reset`
-  from its own worktree.
+  `localdb:reset`), plus any added with `apply-migration.sh`.
+
+### A branch that adds a migration
+
+A branch adding a migration uses `apply-migration.sh`; reset is optional.
+
+```bash
+bash scripts/localdb/apply-migration.sh supabase/migrations/0017_m12a_coach_explanations.sql
+```
+
+- It runs the production guard first, then applies the file **and** records its
+  version in Supabase's ledger (`supabase_migrations.schema_migrations`) in
+  **one** transaction. If the SQL fails, neither happens.
+- It is idempotent: if the version is already in the ledger it prints
+  `skipped` and runs nothing. The ledger is locked while it checks, so two
+  worktrees can't both apply the same file.
+- It keeps all data and does **not** rotate the test-user passwords, unlike
+  `localdb:reset`, so other worktrees are not disturbed.
+- It refuses a file outside this checkout's `supabase/migrations/`, a name that
+  is not `NNNN_name.sql`, or a file with its own `BEGIN`/`COMMIT`.
+
+`check.sh` (run by `up` and `reset`) fails only when a migration file in **this**
+checkout is missing from the ledger. Versions in the ledger that this checkout
+doesn't have, because another worktree added them, are listed as a `note`.
 
 ## Files
 
