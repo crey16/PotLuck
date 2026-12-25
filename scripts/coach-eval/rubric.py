@@ -59,11 +59,13 @@ class RubricError(ValueError):
 def entries_from_run(run: dict, facts: Callable[[str], str]) -> list[dict]:
     out = []
     for case in run["cases"]:
+        facts_text = case.get("facts_text")
         for mode in ("live", "review"):
             text = (case.get(mode) or {}).get("text")
             if text:
                 out.append({"label": run["label"], "case_id": case["case_id"], "split": case["split"],
-                            "mode": mode, "text": text, "facts_text": facts(case["case_id"])})
+                            "mode": mode, "text": text,
+                            "facts_text": facts_text or facts(case["case_id"])})
     return out
 
 

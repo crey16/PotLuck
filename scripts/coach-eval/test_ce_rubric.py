@@ -88,3 +88,12 @@ def test_entries_from_run_skips_missing_texts():
     out = rubric.entries_from_run(run, facts=lambda case_id: f"facts {case_id}")
     assert out == [{"label": "v1", "case_id": "flop-01", "split": "tune", "mode": "live",
                     "text": "A.", "facts_text": "facts flop-01"}]
+
+
+def test_entries_prefer_facts_stored_with_the_case():
+    run = {"label": "draft1", "cases": [
+        {"case_id": "wide-001", "split": "wide", "facts_text": "stored facts",
+         "live": {"text": "A."}, "review": {"text": "B."}},
+    ]}
+    out = rubric.entries_from_run(run, facts=lambda case_id: 1 / 0)
+    assert [e["facts_text"] for e in out] == ["stored facts", "stored facts"]
