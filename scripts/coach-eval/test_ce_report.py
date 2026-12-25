@@ -1,0 +1,127 @@
+import json
+
+import pytest
+
+import metrics
+import report
+
+
+def _case(case_id, street="flop", verdict="correct", split="tune"):
+    return {
+        "case_id": case_id, "split": split, "street": street, "board": ["6s", "5d", "4h"],
+        "position": "BB", "hand_class": "high_card", "chosen_label": "Check",
+        "verdict": verdict, "chosen_is_best": True, "facing_bet": False,
+        "live": {"text": f"Live text for {case_id}.", "source": "llm", "texts_differ": False},
+        "review": {"text": f"Review text for {case_id}.", "source": "llm_retry", "texts_differ": False},
+    }
+
+
+def _sample(case_id, mode, source="llm", wall=1.0):
+    return {"case_id": case_id, "mode": mode, "rep": 1, "status": 200, "source": source,
+            "attempts": 1, "text": "x.", "wall_s": wall, "elapsed_s": wall - 0.1,
+            "street": "flop", "verdict": "correct", "split": "tune",
+            "finish_reason": "end_of_text", "prompt_tokens": 300, "cached_tokens": 100,
+            "generated_tokens": 20, "cached": False, "grounding_failures": []}
+
+
+def make_run(label="v1", wall=1.0, source="llm"):
+    cases = [_case("flop-01"), _case("river-02", street="river", verdict="blunder", split="holdout")]
+    samples = [_sample(c["case_id"], m, source, wall) for c in cases for m in ("live", "review")]
+    return {
+        "label": label,
+        "date": "2026-12-26",
+        "metadata": {
+            "git_sha": "abc1234", "prompt_version": "coach-prompt:v1",
+            "model": "smollm2-1.7b-instruct-q8", "engine_threads": 8, "engine_max_batch": 8,
+            "hardware": "Apple M4 Pro, CPU only", "load_before": 1.2, "load_after": 1.5,
+            "quiet_window": True, "reps": 1,
+        },
+        "summary": metrics.summarize(samples),
+        "cache_hit": {"calls": 4, "cached": 4, "wall_p50": 0.05},
+        "flags": {"texts": 4, "flagged_texts": 0, "flags": {}},
+        "cases": cases,
+        "samples": samples,
+    }
+
+
+def test_write_and_load_round_trip(tmp_path):
+    run = make_run()
+    json_path, md_path = report.write_run(run, tmp_path)
+    assert json_path.name == "2026-12-26-v1.json"
+    assert md_path.name == "2026-12-26-v1.md"
+    assert report.load_run(json_path) == run
+    md = md_path.read_text()
+    assert "coach-prompt:v1" in md and "Apple M4 Pro, CPU only" in md
+
+
+def test_every_sample_text_appears_in_markdown():
+    run = make_run()
+    md = report.render_run(run)
+    for case in run["cases"]:
+        assert case["live"]["text"] in md
+        assert case["review"]["text"] in md
+        assert case["case_id"] in md
+        assert "6s 5d 4h" in md
+
+
+@pytest.mark.parametrize("bad", [
+    "contact me at someone@example.com",
+    "decision 3f2a1c4e-9b7d-4e2f-8a1b-0c9d8e7f6a5b",
+    "path /Users/someone/code",
+    "path /home/someone/code",
+    "seeded as player2",
+    "Player1 owns it",
+    "token eyJhbGciOiJFUzI1NiIsInR5cCI6IkpXVCJ9.eyJzdWIiOiIxMjMifQ.abcdefghijk",
+])
+def test_sanitizer_fails_on_private_strings(bad):
+    with pytest.raises(report.SanitizerError):
+        report.sanitize(bad)
+
+
+def test_sanitizer_fails_on_extra_private_words():
+    with pytest.raises(report.SanitizerError):
+        report.sanitize("built on mybox.local", extra=["mybox"])
+
+
+def test_sanitizer_passes_clean_text():
+    report.sanitize(report.render_run(make_run()))
+    report.sanitize(json.dumps(make_run()))
+
+
+def test_write_refuses_a_run_that_leaks(tmp_path):
+    run = make_run()
+    run["cases"][0]["live"]["text"] = "see /Users/someone/x"
+    with pytest.raises(report.SanitizerError):
+        report.write_run(run, tmp_path)
+    assert list(tmp_path.iterdir()) == []
+
+
+def test_before_after_table():
+    before = make_run("v1", wall=2.0, source="llm_retry")
+    after = make_run("v2", wall=1.0, source="llm")
+    md = report.render_comparison(before, after)
+    assert "| metric | v1 | v2 |" in md
+    assert "grounded on first try" in md
+    lines = [line for line in md.splitlines() if line.startswith("| grounded on first try")]
+    assert "0.0%" in lines[0] and "100.0%" in lines[0]
+    assert "live server p95" in md
+
+
+def test_final_report_includes_both_runs_and_rubric(tmp_path):
+    before, after = make_run("v1"), make_run("v2")
+    rubric = {"v1": {"F": 50.0, "N": 75.0, "C": 100.0, "n": 4}, "v2": {"F": 100.0, "N": 100.0, "C": 100.0, "n": 4}}
+    md = report.render_final(before, after, rubric=rubric, decision="v2 shipped")
+    assert "v2 shipped" in md
+    assert "rubric F" in md
+    assert "Known limits" in md
+    for case in after["cases"]:
+        assert case["live"]["text"] in md
+    report.sanitize(md)
+
+
+def test_find_run_picks_latest(tmp_path):
+    for date in ("2026-12-25", "2026-12-26"):
+        run = make_run()
+        run["date"] = date
+        report.write_run(run, tmp_path)
+    assert report.find_run(tmp_path, "v1").name == "2026-12-26-v1.json"
