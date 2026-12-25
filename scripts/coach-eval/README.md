@@ -6,8 +6,10 @@ good (invented-reasoning flags plus a blind rubric). It runs the real engine
 on this Mac (CPU only) against the **local** Supabase stack. It never touches
 `.env.local`, production or a deploy.
 
-**Latest result:** `results/2026-12-25.md`. v1 stays. A tuned candidate
-removed most invented reasons, but it is not shipped; that file explains why.
+**Latest result:** `results/2026-12-25-prompt-v2.md` (#78). Prompt v2 ships.
+On the fresh holdout it reached 100% grounded after the retry, and a blind
+rubric scored it 87% faithful and 90% free of invented reasons; v1 scored 50%
+and 30%. #61's v1 report is `results/2026-12-25.md`.
 
 ## What is here
 

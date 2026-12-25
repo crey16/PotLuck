@@ -157,15 +157,21 @@ default** ([`lib/play/coachLive.ts`](lib/play/coachLive.ts)). Across both:
   [`scripts/coach-e2e/`](scripts/coach-e2e/README.md); its 2026-12-25 run
   passed all 64 checks
   ([report](scripts/coach-e2e/results/2026-12-25/report.md)).
-- **Measured on 30 real decisions** (prompt v1, the eval in
-  [#61](https://github.com/crey16/PotLuck/issues/61),
-  [`scripts/coach-eval/results/2026-12-25.md`](scripts/coach-eval/results/2026-12-25.md)):
-  grounded on the first try 96.7% live and 93.3% in review, 100% after the
-  retry, 0% template fallback. Server p50/p95: 1.14/1.43 s live, 1.67/2.56 s
-  review. A blind rubric scored 58% of texts faithful to the facts and 42%
-  free of invented reasons, so the wording still needs work: a tuned prompt
-  was not shipped because it broke the unknown-EV rule, and
-  [#78](https://github.com/crey16/PotLuck/issues/78) is the next attempt.
+- **Measured on real decisions.**
+  - **Prompt v1** was measured on 30 decisions in
+    [#61](https://github.com/crey16/PotLuck/issues/61)
+    ([report](scripts/coach-eval/results/2026-12-25.md)). It was grounded on
+    the first try 96.7% live and 93.3% in review, but a blind rubric scored
+    only 58% of its texts faithful to the facts and 42% free of invented
+    reasons.
+  - **Prompt v2** ([#78](https://github.com/crey16/PotLuck/issues/78), now
+    live) was measured against v1 on a fresh 30-decision holdout that #61
+    never saw ([report](scripts/coach-eval/results/2026-12-25-prompt-v2.md)).
+    Grounded after the retry: 96.7% → 100%. Template fallback: 3.3% → 0%.
+    Rubric faithful: 50% → 87%; free of invented reasons: 30% → 90%; clear:
+    38% → 65%. Server p95: 1.82 → 1.45 s live, 2.97 → 1.55 s review.
+  - **Still wrong sometimes:** v2 occasionally says the player checked when
+    they bet, or pads a correct play with a made-up reason such as pot odds.
 
 The whole coach in plain English: [`api/coach/EXPLAINER.md`](api/coach/EXPLAINER.md).
 
