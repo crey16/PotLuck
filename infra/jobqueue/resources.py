@@ -33,7 +33,9 @@ DEFAULT_RESERVE_BYTES = 8 * GIB
 # not a real limit.
 _CGROUP_UNLIMITED = 2**60
 
-CGROUP_V2_MAX = "/sys/fs/cgroup/memory.max"
+CGROUP_ROOT = "/sys/fs/cgroup"
+CGROUP_V2_MAX = CGROUP_ROOT + "/memory.max"
+PROC_SELF_CGROUP = "/proc/self/cgroup"
 CGROUP_V1_LIMIT = "/sys/fs/cgroup/memory/memory.limit_in_bytes"
 PROC_MEMINFO = "/proc/meminfo"
 
@@ -76,6 +78,26 @@ def parse_cgroup_memory_max(text: Optional[str]) -> Optional[int]:
     if v is None or v >= _CGROUP_UNLIMITED:
         return None
     return v
+
+
+def cgroup_v2_memory_max_paths(proc_self_cgroup: Optional[str]) -> list[str]:
+    """Every cgroup v2 ``memory.max`` that can limit this process: its own
+    cgroup (the ``0::<path>`` line of /proc/self/cgroup) and each ancestor up
+    to the root, leaf first.
+
+    Inside a container's cgroup namespace the own path is ``/`` and this is
+    just the root file. On a bare Linux host a limit is usually set on a
+    systemd slice or service *above* the process, which the root file does
+    not show, so the whole path is read and the tightest limit wins.
+    """
+    own = None
+    for line in (proc_self_cgroup or "").splitlines():
+        if line.startswith("0::"):
+            own = line[3:].strip()
+            break
+    parts = [p for p in (own or "").split("/") if p and p not in (".", "..")]
+    paths = [f"{CGROUP_ROOT}/{'/'.join(parts[:i])}/memory.max" for i in range(len(parts), 0, -1)]
+    return paths + [CGROUP_V2_MAX]
 
 
 # --- readers -------------------------------------------------------------------
@@ -130,8 +152,8 @@ def total_memory_bytes(
     if system == "Linux":
         found = [
             parse_meminfo(read(PROC_MEMINFO)),
-            parse_cgroup_memory_max(read(CGROUP_V2_MAX)),
             parse_cgroup_memory_max(read(CGROUP_V1_LIMIT)),
+            *(parse_cgroup_memory_max(read(p)) for p in cgroup_v2_memory_max_paths(read(PROC_SELF_CGROUP))),
         ]
         found = [v for v in found if v]
         return min(found) if found else None

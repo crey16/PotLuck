@@ -176,3 +176,44 @@ def test_summary_line():
         "concurrency: 3 workers x 4 threads "
         "(RAM 48.0 GiB - reserve 8.0 GiB) / 11.2 GiB per solve; 12 cores"
     )
+
+
+# --- cgroup v2 limits on the process's own cgroup (bare Linux under systemd) -------
+
+
+def test_cgroup_v2_limit_paths_walk_from_own_cgroup_to_the_root():
+    from infra.jobqueue.resources import cgroup_v2_memory_max_paths
+
+    text = "0::/user.slice/user-1000.slice/session-3.scope\n"
+    assert cgroup_v2_memory_max_paths(text) == [
+        "/sys/fs/cgroup/user.slice/user-1000.slice/session-3.scope/memory.max",
+        "/sys/fs/cgroup/user.slice/user-1000.slice/memory.max",
+        "/sys/fs/cgroup/user.slice/memory.max",
+        "/sys/fs/cgroup/memory.max",
+    ]
+    # inside a container's cgroup namespace the own path is "/"
+    assert cgroup_v2_memory_max_paths("0::/\n") == ["/sys/fs/cgroup/memory.max"]
+    # cgroup v1 only (no "0::" line), or unreadable
+    assert cgroup_v2_memory_max_paths("4:memory:/user.slice\n") == ["/sys/fs/cgroup/memory.max"]
+    assert cgroup_v2_memory_max_paths(None) == ["/sys/fs/cgroup/memory.max"]
+
+
+def test_linux_honours_a_systemd_slice_limit_above_the_process():
+    read = files({
+        "/proc/meminfo": MEMINFO_32G,
+        "/proc/self/cgroup": "0::/system.slice/solver.service\n",
+        "/sys/fs/cgroup/system.slice/solver.service/memory.max": "max\n",
+        "/sys/fs/cgroup/system.slice/memory.max": f"{10 * GIB}\n",
+        "/sys/fs/cgroup/memory.max": "max\n",
+    })
+    assert total_memory_bytes(env={}, system="Linux", read=read) == 10 * GIB
+
+
+def test_linux_takes_the_tightest_limit_on_the_cgroup_path():
+    read = files({
+        "/proc/meminfo": MEMINFO_32G,
+        "/proc/self/cgroup": "0::/a/b\n",
+        "/sys/fs/cgroup/a/b/memory.max": f"{6 * GIB}\n",
+        "/sys/fs/cgroup/a/memory.max": f"{12 * GIB}\n",
+    })
+    assert total_memory_bytes(env={}, system="Linux", read=read) == 6 * GIB

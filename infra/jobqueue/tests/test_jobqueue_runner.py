@@ -172,3 +172,44 @@ def test_worker_records_threads_peak_rss_and_solve_time_in_provenance(queue, sto
     assert prov["threads"] == 4
     assert prov["peak_rss_bytes"] > 1024 * 1024
     assert prov["solve_seconds"] >= 0
+
+
+def test_timeout_never_goes_through_popen_poll_or_send_signal(tmp_path, monkeypatch):
+    """Tester note on PR #64: Popen.kill() calls poll() first, and poll() can
+    reap a child that exited at that instant, stealing it from the wait4
+    thread (ChildProcessError -> KeyError). The runner must signal the child
+    with os.kill and leave all reaping to the wait4 thread."""
+    import subprocess as _subprocess
+
+    def forbidden(self, *a, **k):
+        raise AssertionError("runner must not call Popen.poll/send_signal/kill (it can reap the child)")
+
+    for name in ("poll", "send_signal", "kill", "terminate"):
+        monkeypatch.setattr(_subprocess.Popen, name, forbidden)
+    monkeypatch.setenv("STUB_ROOT_EV_SLEEP", "30")
+    run = RootEvSubprocessRunner(write_stub_binary(tmp_path / "bin")).run(make_spec(), tmp_path / "work", timeout_s=0.5)
+    assert run.timed_out and run.exit_code == -1 and run.seconds < 10
+
+
+def test_a_child_reaped_elsewhere_still_gives_a_clean_result(tmp_path, monkeypatch):
+    """If something else reaps the child first, wait4 raises
+    ChildProcessError. That must give a clean SolverRun (no peak RSS), never a
+    KeyError that the worker would mislabel as 'solver could not run'."""
+    import os as _os
+
+    import infra.jobqueue.solver as solver_mod
+
+    real_waitpid = _os.waitpid
+
+    def stolen_wait4(pid, options):
+        real_waitpid(pid, 0)  # someone else reaps it first
+        raise ChildProcessError(10, "No child processes")
+
+    monkeypatch.setattr(solver_mod.os, "wait4", stolen_wait4)
+    run = RootEvSubprocessRunner(write_stub_binary(tmp_path / "bin")).run(make_spec(), tmp_path / "work", timeout_s=30)
+    assert not run.timed_out
+    assert run.peak_rss_bytes is None
+    # exit status is unknown, so report a non-zero code: the worker nacks and
+    # retries (the safe direction) instead of trusting an unknown exit.
+    assert run.exit_code == -1
+    assert "exit status unknown" in run.log

@@ -186,9 +186,12 @@ variable, then the detected or default value. Sizes are in GiB (2^30 bytes).
 How RAM is detected:
 
 - **macOS:** `sysctl hw.memsize`.
-- **Linux:** the smallest of the machine's total memory and any container
-  (cgroup) memory limit. A Kubernetes pod only sees its own limit, not the
-  host's RAM.
+- **Linux:** the smallest of the machine's total memory and any cgroup
+  memory limit. Inside a container or Kubernetes pod, the "total memory"
+  figure still shows the whole host's RAM, but the pod is killed once it
+  goes over its own limit. That's why the limit is read as well. Limits are
+  read along the process's own cgroup path, so a limit set on a systemd
+  slice on a bare Linux host counts too.
 
 How cores are detected: the CPU set this process is allowed to use, otherwise
 the machine's CPU count.

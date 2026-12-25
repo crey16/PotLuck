@@ -28,6 +28,7 @@ from __future__ import annotations
 import json
 import os
 import platform
+import signal
 import subprocess
 import threading
 import time
@@ -118,10 +119,16 @@ class RootEvSubprocessRunner:
             # os.wait4 reaps the child AND returns its resource usage, which
             # is the only portable way to get a finished child's peak RSS.
             # It runs in a thread so the timeout can still kill the child.
+            # Only that thread ever reaps the child. The timeout path signals
+            # with os.kill, never Popen.kill/poll: poll() can reap a child that
+            # exits at that instant and steal it from wait4 (PR #64 review).
             reaped: dict = {}
 
             def reap() -> None:
-                _, status, usage = os.wait4(proc.pid, 0)
+                try:
+                    _, status, usage = os.wait4(proc.pid, 0)
+                except ChildProcessError:  # reaped elsewhere; status unknown
+                    return
                 reaped["status"], reaped["usage"] = status, usage
 
             waiter = threading.Thread(target=reap, name=f"reap-{proc.pid}", daemon=True)
@@ -129,13 +136,21 @@ class RootEvSubprocessRunner:
             waiter.join(timeout_s)
             timed_out = waiter.is_alive()
             if timed_out:
-                proc.kill()
+                # The child cannot have been reaped while the waiter is alive,
+                # so its pid cannot have been reused: os.kill hits the child.
+                try:
+                    os.kill(proc.pid, signal.SIGKILL)
+                except ProcessLookupError:
+                    pass  # exited just now; the waiter reaps it
                 waiter.join()
             # Tell Popen the child is reaped, so it never waits on a reused pid.
-            proc.returncode = os.waitstatus_to_exitcode(reaped["status"])
+            status_known = "status" in reaped
+            proc.returncode = os.waitstatus_to_exitcode(reaped["status"]) if status_known else -1
         seconds = time.monotonic() - t0
-        peak = maxrss_bytes(reaped["usage"].ru_maxrss)
+        peak = maxrss_bytes(reaped["usage"].ru_maxrss) if status_known else None
         log = _tail_file(log_path)
+        if not status_known:
+            log = (log + "\n[runner] child was reaped elsewhere; exit status unknown")[-LOG_TAIL_CHARS:]
         if timed_out:
             return SolverRun(
                 exit_code=-1, output=None, log=log, seconds=seconds, timed_out=True,
