@@ -17,7 +17,7 @@
  * *derived* from it rather than tracked separately. Two pieces of state that
  * must agree are two pieces of state that will eventually disagree.
  */
-import { useMemo, useState } from "react";
+import { useMemo, useState, type Ref } from "react";
 import { FrequencyBar } from "./FrequencyBar";
 import {
   firstDecisionOn,
@@ -27,6 +27,11 @@ import {
   type ReviewStreet,
 } from "@/lib/play/review";
 import { SCORE_BAND_LABEL, gtoScore, scoreBand, type ScoredVerdict } from "@/lib/play/score";
+import {
+  explanationLabel,
+  type CoachExplanation,
+  type CoachRowView,
+} from "@/lib/play/coach";
 
 // "ungraded" reaches here only from M8's legacy archive, where a decision
 // predates normalized grading. It is a statement about the RECORD, not about
@@ -65,6 +70,159 @@ const STREET_LABEL: Record<ReviewStreet, string> = {
 
 const bbText = (value: number | null, decimals = 2): string =>
   value === null ? "—" : `${Number(value.toFixed(decimals))}bb`;
+
+/* ------------------------------------------------------------------ *
+ * #59 — the coach's explanation for the selected decision
+ * ------------------------------------------------------------------ */
+
+const AI_FOOTNOTE =
+  "Written by an AI model from this decision's graded facts. Its numbers are checked against them.";
+const SUMMARY_TITLE = "Built from this decision's graded facts by a fixed template, not by an AI model";
+const FAILED_LINE = "Couldn't load an explanation right now.";
+const NOT_FOUND_LINE = "No explanation is available for this decision.";
+
+/** Buttons the review adds get the 44px touch target the review's own get. */
+const COACH_BUTTON_STYLE = { minHeight: 44 } as const;
+
+export interface DecisionExplanationProps {
+  view: CoachRowView;
+  explanation?: CoachExplanation;
+  onExplain: () => void;
+  onRetry: () => void;
+  /** Receives focus after a click-triggered explanation arrives. */
+  noteRef?: Ref<HTMLDivElement>;
+}
+
+/**
+ * One decision's coach surface, in exactly one of its states. Pure: the
+ * state comes from `coachRowView` and every request lives in `HandSummary`.
+ *
+ * - Text is rendered as a React string child — escaped, never parsed. Model
+ *   newlines survive through `white-space: pre-line`, not markup.
+ * - The label is visible TEXT ("AI-written" or "Summary"), never a colour
+ *   or an icon alone.
+ * - Loading keeps the button in place with `aria-disabled` rather than
+ *   `disabled`, so keyboard focus is not dropped while the request runs.
+ */
+export function DecisionExplanation({
+  view,
+  explanation,
+  onExplain,
+  onRetry,
+  noteRef,
+}: DecisionExplanationProps) {
+  if (view === "hidden") return null;
+  const loading = view === "loading";
+
+  return (
+    <div
+      aria-live="polite"
+      aria-busy={loading ? true : undefined}
+      style={{ marginTop: "var(--space-3)" }}
+    >
+      {(view === "idle" || loading) && (
+        <div
+          style={{
+            display: "flex",
+            gap: "var(--space-3)",
+            alignItems: "center",
+            flexWrap: "wrap",
+          }}
+        >
+          <button
+            type="button"
+            className="btn btn-secondary btn-caps"
+            style={COACH_BUTTON_STYLE}
+            aria-disabled={loading ? true : undefined}
+            onClick={() => {
+              if (!loading) onExplain();
+            }}
+          >
+            {loading ? "Explaining…" : "Explain this decision"}
+          </button>
+          {loading && <span className="text-dim">This can take a few seconds.</span>}
+        </div>
+      )}
+
+      {view === "ok" && explanation && (
+        <ExplanationNote explanation={explanation} noteRef={noteRef} />
+      )}
+
+      {view === "failed" && (
+        <div
+          style={{
+            display: "flex",
+            gap: "var(--space-3)",
+            alignItems: "center",
+            flexWrap: "wrap",
+          }}
+        >
+          <span className="text-dim">{FAILED_LINE}</span>
+          <button
+            type="button"
+            className="btn btn-secondary btn-caps"
+            style={COACH_BUTTON_STYLE}
+            onClick={onRetry}
+          >
+            Try again
+          </button>
+        </div>
+      )}
+
+      {view === "not_found" && (
+        <p className="text-dim" style={{ margin: 0 }}>
+          {NOT_FOUND_LINE}
+        </p>
+      )}
+    </div>
+  );
+}
+
+function ExplanationNote({
+  explanation,
+  noteRef,
+}: {
+  explanation: CoachExplanation;
+  noteRef?: Ref<HTMLDivElement>;
+}) {
+  const label = explanationLabel(explanation);
+  return (
+    <div ref={noteRef} tabIndex={-1} className="note" style={{ marginTop: 0 }}>
+      <div
+        style={{
+          display: "flex",
+          gap: "var(--space-2)",
+          alignItems: "center",
+          flexWrap: "wrap",
+          marginBottom: "var(--space-2)",
+        }}
+      >
+        <span className="note-title">Coach</span>
+        <span
+          className={`tag ${label.isAi ? "tag-accent" : "tag-neutral"}`}
+          title={label.isAi ? undefined : SUMMARY_TITLE}
+        >
+          {label.text}
+        </span>
+      </div>
+      <p
+        style={{
+          whiteSpace: "pre-line",
+          overflowWrap: "anywhere",
+          lineHeight: 1.55,
+          margin: 0,
+        }}
+      >
+        {explanation.text}
+      </p>
+      {label.isAi && (
+        <p className="text-dim" style={{ fontSize: 12.5, margin: "var(--space-2) 0 0" }}>
+          {AI_FOOTNOTE}
+        </p>
+      )}
+    </div>
+  );
+}
 
 export interface HandSummaryProps {
   model: HandReviewModel;
