@@ -240,6 +240,14 @@ def load1() -> float:
     return os.getloadavg()[0]
 
 
+def _repo_relative(p: Path) -> str:
+    """Path relative to the repo when inside it, so committed results carry no home directory."""
+    try:
+        return str(Path(p).resolve().relative_to(REPO))
+    except ValueError:
+        return Path(p).name
+
+
 def machine_info(binary: Path) -> dict:
     def sysctl(key):
         return _cmd("sysctl", "-n", key) if platform.system() == "Darwin" else None
@@ -257,7 +265,7 @@ def machine_info(binary: Path) -> dict:
         "usable_cores": usable_cores(),
         "rustc": _cmd("rustc", "-V"),
         "git_sha": _cmd("git", "-C", str(REPO), "rev-parse", "HEAD"),
-        "binary": str(binary),
+        "binary": _repo_relative(binary),
         "binary_sha256": file_sha256(binary),
         "solver_version": sv,
     }

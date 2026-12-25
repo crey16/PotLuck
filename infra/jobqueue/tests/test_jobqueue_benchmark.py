@@ -264,3 +264,11 @@ def test_summarize_an_existing_results_file(tmp_path, capsys):
     out = capsys.readouterr().out
     assert "1x12" in out and "2x6" in out and "96.5" in out
     assert json.loads(path.read_text()) == doc  # the committed file is never rewritten
+
+
+def test_machine_info_binary_path_has_no_home_directory(tmp_path):
+    from infra.jobqueue import benchmark as b
+    inside = b.REPO / "solver" / "target" / "release" / "root-ev"
+    assert b._repo_relative(inside) == "solver/target/release/root-ev"
+    outside = tmp_path / "bin" / "root-ev"
+    assert b._repo_relative(outside) == "root-ev"
