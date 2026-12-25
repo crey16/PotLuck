@@ -22,7 +22,7 @@
     "localdb:up": "bash scripts/localdb/up.sh",
     "localdb:down": "bash scripts/localdb/down.sh",
     "localdb:reset": "bash scripts/localdb/reset.sh",
-    "test:localdb": "bash scripts/localdb/guard.test.sh"
+    "test:localdb": "bash scripts/localdb/guard.test.sh && node --test scripts/localdb/users.test.mjs"
   },
   "dependencies": {
     "@supabase/ssr": "^0.12.4",

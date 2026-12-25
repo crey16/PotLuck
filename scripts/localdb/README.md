@@ -15,13 +15,13 @@ never write to production. Issue #53.
 ## Runbook
 
 ```bash
-npm run localdb:up      # start the stack; safe to rerun
+npm run localdb:up      # start the stack, or reuse it if running; safe to rerun from any worktree
 npm run dev:local       # Next on http://localhost:3100, API on :8011
 #   sign in at http://localhost:3100/login as player1@potluck.local or
 #   player2@potluck.local - passwords are in .env.localdev.users
-npm run localdb:reset   # wipe the local DB back to migrations + seed, recreate users
+npm run localdb:reset   # wipe the local DB back to migrations + seed, recreate users with NEW passwords
 npm run localdb:down    # stop (keeps data); add -- --purge to delete the data too
-npm run test:localdb    # guard tests (no Docker needed)
+npm run test:localdb    # guard, shared-state and users tests (no Docker needed)
 ```
 
 The first `localdb:up` downloads the Supabase images (a few GB).
@@ -43,14 +43,38 @@ Query the local DB without a host `psql`:
 docker exec supabase_db_potluck-local psql -U postgres -c "select count(*) from play_decisions"
 ```
 
+## Several worktrees, one stack
+
+There is one local stack per machine (`potluck-local`). Any number of worktrees
+can run `npm run localdb:up`, even at the same time:
+
+- They take turns on a lock (`~/.potluck-localdb/lock`). If a script dies, its
+  stale lock is cleared automatically.
+- If the stack is already running, `up.sh` reuses it instead of restarting it.
+- The private signing key and the test-user passwords are kept **once**, in
+  `~/.potluck-localdb/` (mode 700, files 600). Each worktree gets a copy of the
+  key in `supabase/signing_keys.json`, and its `.env.localdev.users` is a
+  symlink to the shared `users.env`.
+- If the stack is running, its auth container's key is the source of truth and
+  becomes the shared key. Otherwise the shared key is used, then this
+  checkout's own key, and a new key is generated only when none exists.
+- **Nothing rotates on `up.sh`.** Users that exist keep their passwords. Users
+  that are missing are created with the stored passwords. Only `localdb:reset`
+  issues new passwords, and every worktree sees them through its symlink.
+- The stack serves the migrations of whichever worktree started it (or last ran
+  `localdb:reset`). A branch that adds a migration should run `localdb:reset`
+  from its own worktree.
+
 ## Files
 
 | File | Committed? | What |
 |---|---|---|
 | `supabase/config.toml` | yes | Local stack config: project `potluck-local`, site URL `:3100`, ES256 signing, no analytics/edge functions |
-| `supabase/signing_keys.json` | **no** (git-ignored) | Private ES256 key local auth signs with; `up.sh` generates it |
+| `~/.potluck-localdb/signing_keys.json` | outside the repo | The ONE private ES256 key local auth signs with (600) |
+| `~/.potluck-localdb/users.env` | outside the repo | The ONE copy of the test-user emails and passwords (600) |
+| `supabase/signing_keys.json` | **no** (git-ignored) | This worktree's copy of the shared key (the CLI reads it here) |
 | `.env.localdev` | **no** (`.env*`) | Env for `dev:local`, written by `env.sh` from `supabase status`, mode 600 |
-| `.env.localdev.users` | **no** (`.env*`) | Test-user emails and passwords, mode 600 |
+| `.env.localdev.users` | **no** (`.env*`) | Symlink to `~/.potluck-localdb/users.env` |
 | `.env.localdev.example` | yes | The shape of `.env.localdev` |
 
 ## Why local tokens are ES256
@@ -66,8 +90,12 @@ Every script sources `guard.sh` and runs it before anything that could touch a
 database (docker, supabase, curl, psql, node). It refuses (exit 2) when:
 
 1. a target (`SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_URL`, `DATABASE_URL`,
-   `DIRECT_URL`, `API_URL`, or any `*_URL` in `.env.localdev`) has a host other
-   than `127.0.0.1`, `localhost` or `::1`;
+   `DIRECT_URL`, `API_URL`, or any `*_URL` in `.env.localdev`) would connect
+   anywhere other than `127.0.0.1`, `localhost` or `::1`. Every host counts:
+   all hosts in a libpq multi-host list (`h1:p1,h2:p2`) and every `host=` /
+   `hostaddr=` query parameter. URLs whose authority contains a backslash or
+   more than one `@` (`http://evil\@127.0.0.1`) are refused outright, because
+   parsers disagree about which host those name;
 2. any target or `.env.localdev` value contains the production host or project
    ref, read at runtime and in memory only from `.env.local` (it prints variable
    names, never values);
