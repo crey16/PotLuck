@@ -155,8 +155,15 @@ default** ([`lib/play/coachLive.ts`](lib/play/coachLive.ts)). Across both:
   hosting is undecided. The end-to-end check, with the engine up, stopped,
   restarted and unconfigured, is
   [`scripts/coach-e2e/`](scripts/coach-e2e/README.md).
-- **No accuracy numbers yet.** The coach evaluation
-  ([#61](https://github.com/crey16/PotLuck/issues/61)) isn't done.
+- **Measured on 30 real decisions** (prompt v1, the eval in
+  [#61](https://github.com/crey16/PotLuck/issues/61),
+  [`scripts/coach-eval/results/2026-12-25.md`](scripts/coach-eval/results/2026-12-25.md)):
+  grounded on the first try 96.7% live and 93.3% in review, 100% after the
+  retry, 0% template fallback. Server p50/p95: 1.14/1.43 s live, 1.67/2.56 s
+  review. A blind rubric scored 58% of texts faithful to the facts and 42%
+  free of invented reasons, so the wording still needs work: a tuned prompt
+  was not shipped because it broke the unknown-EV rule, and
+  [#78](https://github.com/crey16/PotLuck/issues/78) is the next attempt.
 
 The whole coach in plain English: [`api/coach/EXPLAINER.md`](api/coach/EXPLAINER.md).
 
@@ -266,7 +273,7 @@ including its caveats. Each arm is a single run, in the same environment as
 | `infra/` | The solver job queue (`infra/jobqueue/`) and the `/api/metrics` contract |
 | `deploy/` | Kubernetes manifests (`deploy/k8s/`) and Prometheus/Grafana config (`deploy/observability/`) |
 | `loadtest/` | k6 scenarios, the measurement harness and committed results |
-| `scripts/` | Build helpers, the local Supabase stack (`scripts/localdb/`), the coach end-to-end run (`scripts/coach-e2e/`) and the home-game importer |
+| `scripts/` | Build helpers, the local Supabase stack (`scripts/localdb/`), the coach evaluation (`scripts/coach-eval/`), the coach end-to-end run (`scripts/coach-e2e/`) and the home-game importer |
 | `public/` | Static assets, PWA icons and the service worker |
 | `docker/` | `api.Dockerfile` and `web.Dockerfile` |
 | `.github/` | CI workflows |

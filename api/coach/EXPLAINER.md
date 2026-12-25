@@ -130,10 +130,10 @@ session or account deletes its explanations.
 Each request has a fixed budget, and parallel requests on one local engine
 slow each other into timeouts (every timeout is a 503, and a 503 hides the
 coach). So each page sends **one coach request at a time**: review requests
-queue, and the live note keeps only the newest pending one. A typical live
-note took about 1.1 s of engine time on the development CPU in #61's smoke
-test, and a cold first call about 2.7 s, which is why the E2E warms the
-engine up first.
+queue, and the live note keeps only the newest pending one. On the development
+CPU (#61's eval) the server time for a live note was 1.14 s at p50 and 1.43 s
+at p95, and for a review 1.67 s and 2.56 s, well inside both budgets. A cold
+first call takes about 2.7 s, which is why the E2E warms the engine up first.
 
 ## When the coach hides
 
@@ -190,8 +190,17 @@ the prompt, the model's text, the user id or the key.
   the engine's documented API, including its errors. The client side has
   `lib/play/coach.test.ts`, `lib/play/coachLive.test.ts` and component tests.
   All run in CI.
-- **The eval (#61):** a fixed set of real decisions sent to the real engine,
-  scored for grounding, retries, templates and latency (`scripts/coach-eval/`).
+- **The eval (#61):** 30 real decisions, each sent to the real engine three
+  times per mode, scored for grounding, retries, templates and latency, plus
+  a blind rubric ([`scripts/coach-eval/`](../../scripts/coach-eval/README.md);
+  results in [`results/2026-12-25.md`](../../scripts/coach-eval/results/2026-12-25.md)).
+  With prompt v1: grounded on the first try 96.7% live and 93.3% in review,
+  100% after the retry, 0% template fallback. The rubric scored 58% of texts
+  faithful to the facts and 42% free of invented reasons: the numbers are
+  safe, the reasoning around them is often thin or made up. A tuned prompt
+  scored better on both but was not shipped, because its review instruction
+  broke the unknown-EV rule; [#78](https://github.com/crey16/PotLuck/issues/78)
+  is the next attempt (prompt v2).
 - **The end-to-end run (#62):** the real engine, `dev:local` and Chrome, with
   the engine up, stopped, restarted and unconfigured
   ([`scripts/coach-e2e/`](../../scripts/coach-e2e/README.md)). Manual, not in CI.
