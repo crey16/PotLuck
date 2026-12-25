@@ -358,7 +358,9 @@ def _fact_sets(facts: DecisionFacts) -> tuple[set[Decimal], set[Decimal]]:
             *(a.ev_loss_bb for a in facts.actions),
         ]
     )
-    return pct, bb
+    # numbers() is the contract's citable set: never accept beyond it.
+    allowed = dec(facts.numbers())
+    return pct & allowed, bb & allowed
 
 
 def _matches(number: Number, pct: set[Decimal], bb: set[Decimal]) -> bool:
