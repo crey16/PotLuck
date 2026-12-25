@@ -12,9 +12,11 @@
  * client-side costs nothing, avoids a hydration mismatch, and needs no change
  * to `app/play/page.tsx`. The choice defaults to OFF.
  *
- * Only `import type` from `./coach` is allowed here, never values: coach.ts is
- * a client module.
+ * Only TYPES may come from coach.ts here, never values: coach.ts is a
+ * "use client" module (see components/drill/clientBoundary.test.ts).
  */
+
+import type { CoachPageStatus } from "./coach";
 
 export const COACH_LIVE_COOKIE = "potluck_coach_live";
 
@@ -61,11 +63,8 @@ export function writeCoachLive(
   }
 }
 
-/**
- * Whether the coach can be used on this page. Mirrors #59's page status; a
- * local alias until Phase B can `import type` from coach.ts.
- */
-export type CoachLiveStatus = "checking" | "available" | "hidden";
+/** Whether the coach can be used on this page: the same states as #59's review. */
+export type CoachLiveStatus = CoachPageStatus;
 
 /** The header toggle is drawn only once the status check says available. */
 export function toggleVisible(status: CoachLiveStatus): boolean {
@@ -195,4 +194,18 @@ export function maybeRequestLiveNote<O extends LiveOutcome>(
 ): void {
   if (!shouldRequestLiveNote(args)) return;
   gate.request(t, onResult);
+}
+
+/**
+ * How long after the coach went away mid-session (a 503 or 401 on a live
+ * explain) before /play asks `GET /api/coach/status` again. coach.ts's client
+ * reopens its "unavailable" latch when status says yes, so a transient engine
+ * hiccup is not a permanent dead state; the back-off keeps a really-down
+ * engine from costing a status call on every hand.
+ */
+export const COACH_RECHECK_MS = 30_000;
+
+/** `lostAtMs` is when the coach was lost mid-session, or null if it never was. */
+export function shouldRecheckCoach(lostAtMs: number | null, nowMs: number): boolean {
+  return lostAtMs !== null && nowMs - lostAtMs >= COACH_RECHECK_MS;
 }

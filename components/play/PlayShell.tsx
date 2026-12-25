@@ -14,6 +14,7 @@ import { MoneyStrip } from "@/components/ui/MoneyStrip";
 import { OptionButton, type OptionButtonState } from "@/components/ui/OptionButton";
 import { WorkTable, WorkRow } from "@/components/ui/FeedbackPanel";
 import { ActionBar } from "./ActionBar";
+import { CoachNote } from "./CoachNote";
 import { HandSummary } from "./HandSummary";
 import { PokerTable } from "./PokerTable";
 import { PracticeSetup } from "./PracticeSetup";
@@ -42,6 +43,12 @@ import {
   preflopSignature, PREFLOP_REPEAT_WINDOW, SPOT,
 } from "@/lib/play/load";
 import { buildHandReview, type ReviewDecision } from "@/lib/play/review";
+import { createCoachClient, type CoachExplanation, type ExplainOutcome } from "@/lib/play/coach";
+import {
+  LIVE_CLIENT_TIMEOUT_MS, createLatestOnlyGate, liveNoteView, maybeRequestLiveNote,
+  readCoachLive, shouldRecheckCoach, toggleVisible, writeCoachLive,
+  type CoachLiveStatus, type LiveNote, type LiveTarget,
+} from "@/lib/play/coachLive";
 import {
   DEFAULT_CONFIG, STOPPING_POINT_LABEL, stoppingStreetIndex, type PracticeConfig,
 } from "@/lib/play/setup";
@@ -205,6 +212,30 @@ export function PlayShell({ seed }: PlayShellProps) {
   const [stats, setStats] = useState<SessionStats>(EMPTY_STATS);
   const [review, setReview] = useState<DecisionRecord[]>([]);
 
+  // #60 — live coach notes. A client of its own, separate from #59's review
+  // singleton: a 6 s ceiling sized for the live budget, and its own queue.
+  // The latest-only gate in front of it sends only the newest decision when
+  // play outruns the engine. All decisions about requesting and showing live
+  // in lib/play/coachLive.ts; this is glue.
+  const [coachLiveClient] = useState(() => createCoachClient({ timeoutMs: LIVE_CLIENT_TIMEOUT_MS }));
+  const [liveGate] = useState(() =>
+    createLatestOnlyGate<ExplainOutcome>((id) => coachLiveClient.explain(id, "live"))
+  );
+  const [coachStatus, setCoachStatus] = useState<CoachLiveStatus>("checking");
+  const [coachLiveOn, setCoachLiveOn] = useState(false);
+  const [liveNote, setLiveNote] = useState<LiveNote<CoachExplanation> | null>(null);
+  // Mirrors for the async save closure, so it reads current values without
+  // `persistDecision` re-creating on every toggle. Written only where the
+  // state is set (handlers and promise callbacks), never during render.
+  const coachStatusRef = useRef<CoachLiveStatus>("checking");
+  const coachLiveOnRef = useRef(false);
+  // When a live explain came back unavailable; null while the coach is fine.
+  const coachLostAtRef = useRef<number | null>(null);
+  const updateCoachStatus = useCallback((next: CoachLiveStatus) => {
+    coachStatusRef.current = next;
+    setCoachStatus(next);
+  }, []);
+
   const usedRef = useRef<Set<string>>(new Set());
   // M8.7C: a rolling window of recently dealt (seat, hand class) pairs. Only
   // consulted in preflop-only sessions — in a full-hand session the flop and
@@ -336,6 +367,25 @@ export function PlayShell({ seed }: PlayShellProps) {
       });
     return () => { cancelled = true; };
   }, [started, remoteSession, sessionAttempt, config.stoppingPoint]);
+
+  // #60 — is the coach up? Only for a signed-in (remote) player; setState
+  // happens in the promise callback, never in the effect body. The cookie is
+  // read here, in the browser: nothing server-rendered depends on it.
+  const remote = persistenceMode === "remote";
+  useEffect(() => {
+    if (!remote) return;
+    let cancelled = false;
+    void coachLiveClient.status().then((ok) => {
+      if (cancelled) return;
+      updateCoachStatus(ok ? "available" : "hidden");
+      const on = readCoachLive(document.cookie);
+      coachLiveOnRef.current = on;
+      setCoachLiveOn(on);
+    });
+    return () => { cancelled = true; };
+  }, [remote, coachLiveClient, updateCoachStatus]);
+  // Signed out or local-only: no coach, derived rather than set.
+  const effectiveCoachStatus: CoachLiveStatus = remote ? coachStatus : "hidden";
 
   // Link every dealt scripted instance to its durable hand row before the
   // player can act. The same client UUID is reused when the user retries.
@@ -596,6 +646,24 @@ export function PlayShell({ seed }: PlayShellProps) {
     []
   );
 
+  // A live explain's answer. Runs from a promise callback, not an effect.
+  // Whether the note is still worth showing is decided at render time by
+  // `liveNoteView`, so a late answer for an older decision just never shows.
+  const onLiveResult = useCallback(
+    (t: LiveTarget, out: ExplainOutcome) => {
+      if (out.kind === "ok") {
+        const { text, source, ai, cached } = out;
+        setLiveNote({ clientDecisionId: t.clientDecisionId, explanation: { text, source, ai, cached } });
+      } else if (out.kind === "unavailable") {
+        // 503/401: the toggle and any note disappear; play is untouched.
+        coachLostAtRef.current = Date.now();
+        updateCoachStatus("hidden");
+      }
+      // not_found / failed: nothing for this decision. Live has no retry.
+    },
+    [updateCoachStatus]
+  );
+
   const persistDecision = useCallback(
     (local: DecisionRecord, nodePath: string, chosenActionCode: string) => {
       // Replays are never written: the server record of the original attempt
@@ -613,6 +681,21 @@ export function PlayShell({ seed }: PlayShellProps) {
           reconcileDecision(local, saved);
           retryDecisionRef.current = null;
           setPersistenceBusy(null);
+          // #60 — fire-and-forget: NOT awaited, and nothing gates on it, so
+          // the coach can never delay the next action. Replays never get
+          // here (returned early above), so `replaying` is false.
+          maybeRequestLiveNote(
+            liveGate,
+            {
+              enabled: coachLiveOnRef.current,
+              status: coachStatusRef.current,
+              decisionId: saved.id,
+              verdict: saved.verdict,
+              replaying: false,
+            },
+            { clientDecisionId: local.clientDecisionId, decisionId: saved.id },
+            onLiveResult
+          );
         } catch (reason) {
           setPersistenceBusy(null);
           setPersistenceError(reason instanceof Error ? reason.message : String(reason));
@@ -621,7 +704,7 @@ export function PlayShell({ seed }: PlayShellProps) {
       };
       void submit();
     },
-    [replaying, persistenceMode, remoteHand, reconcileDecision]
+    [replaying, persistenceMode, remoteHand, reconcileDecision, liveGate, onLiveResult]
   );
 
   const handlePreflop = useCallback(
@@ -769,8 +852,32 @@ export function PlayShell({ seed }: PlayShellProps) {
     // session total. The replay is kept out of the count by never reaching
     // here, not by a guard.
     setStats((s) => ({ ...s, hands: s.hands + 1 }));
+    // #60 — a new hand makes any waiting live request stale; skip the call.
+    liveGate.cancelPending();
+    // If the coach went away mid-session (a transient 503), look again now
+    // and then — the client reopens its latch when status says yes.
+    if (remote && shouldRecheckCoach(coachLostAtRef.current, Date.now())) {
+      coachLostAtRef.current = Date.now();
+      void coachLiveClient.status().then((ok) => {
+        if (!ok) return;
+        coachLostAtRef.current = null;
+        updateCoachStatus("available");
+      });
+    }
     dealNext(manifest, heroSeatWanted);
-  }, [manifest, canDealNext, dealNext, heroSeatWanted]);
+  }, [
+    manifest, canDealNext, dealNext, heroSeatWanted,
+    liveGate, remote, coachLiveClient, updateCoachStatus,
+  ]);
+
+  const handleToggleCoachLive = useCallback(() => {
+    const next = !coachLiveOnRef.current;
+    coachLiveOnRef.current = next;
+    setCoachLiveOn(next);
+    writeCoachLive(next);
+    // Off drops anything waiting; the visible note hides via liveNoteView.
+    if (!next) liveGate.cancelPending();
+  }, [liveGate]);
 
   /**
    * Start a replay of the current hand from `prefix` — the hero actions to
@@ -1027,6 +1134,20 @@ export function PlayShell({ seed }: PlayShellProps) {
         <div className="right">
           <span className="tag tag-neutral">100bb · simplified tree</span>
           <span className="tag tag-outline">{heroSeat}</span>
+          {/* #60 — a button, NOT a checkbox: the keyboard handler ignores
+              INPUT targets, so a focused checkbox would swallow 1–4/F/C/N. */}
+          {toggleVisible(effectiveCoachStatus) && (
+            <button
+              type="button"
+              className="btn btn-secondary btn-caps"
+              aria-pressed={coachLiveOn}
+              title="Short AI-written notes after each graded decision"
+              style={{ minHeight: 44 }}
+              onClick={handleToggleCoachLive}
+            >
+              Coach notes: {coachLiveOn ? "On" : "Off"}
+            </button>
+          )}
           {/* Back to setup between hands, never mid-hand: leaving a dealt
               hand would strand its incomplete server record. */}
           <button
@@ -1227,6 +1348,19 @@ export function PlayShell({ seed }: PlayShellProps) {
                 />
               </>
             )}
+
+            {/* #60 — the live note: one slot below every control, so it only
+                grows the page downwards. Always mounted (its live region must
+                exist before text arrives); empty draws nothing visible. */}
+            <CoachNote
+              explanation={liveNoteView({
+                enabled: coachLiveOn,
+                status: effectiveCoachStatus,
+                replaying,
+                latestClientDecisionId: review[review.length - 1]?.clientDecisionId,
+                note: liveNote,
+              })}
+            />
 
             {/* — hand over — */}
             {over && outcome && (() => {

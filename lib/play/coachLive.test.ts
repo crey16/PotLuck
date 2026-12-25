@@ -2,12 +2,14 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import {
   COACH_LIVE_COOKIE,
+  COACH_RECHECK_MS,
   coachLiveCookieString,
   createLatestOnlyGate,
   liveNoteView,
   maybeRequestLiveNote,
   parseCoachLive,
   readCoachLive,
+  shouldRecheckCoach,
   shouldRequestLiveNote,
   toggleVisible,
   writeCoachLive,
@@ -283,4 +285,22 @@ test("maybeRequestLiveNote forwards to the gate when the request is allowed", ()
   const gate = createLatestOnlyGate(f.explain);
   maybeRequestLiveNote(gate, requestArgs, target("A"), () => {});
   assert.deepEqual(f.calls, ["d-A"]);
+});
+
+// --- Recovery: no permanent dead state after a transient 503 ----------------
+
+test("shouldRecheckCoach: never while the coach was not lost mid-session", () => {
+  assert.equal(shouldRecheckCoach(null, 1_000_000), false);
+});
+
+test("shouldRecheckCoach: not straight after losing it (no status call per hand)", () => {
+  assert.equal(shouldRecheckCoach(1_000_000, 1_000_000 + COACH_RECHECK_MS - 1), false);
+});
+
+test("shouldRecheckCoach: once the back-off has passed, check again", () => {
+  assert.equal(shouldRecheckCoach(1_000_000, 1_000_000 + COACH_RECHECK_MS), true);
+});
+
+test("the recheck back-off is long enough not to hammer status, short enough to recover", () => {
+  assert.ok(COACH_RECHECK_MS >= 10_000 && COACH_RECHECK_MS <= 120_000);
 });
