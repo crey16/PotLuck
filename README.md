@@ -41,7 +41,9 @@ flowchart TB
     subgraph offline["Offline, dev machine only"]
         queue[("Solver job queue<br/>its own Postgres")]
         workers["Python workers"]
-        crate["Rust solver crate<br/>on postflop-solver"]
+        rootev["root-ev binary<br/>Rust, on postflop-solver"]
+        evout["EV files<br/>.ev.json results"]
+        playbin["potluck-solver binary<br/>Rust, on postflop-solver"]
         pack["solver/pack/<br/>committed solve pack"]
     end
 
@@ -56,8 +58,9 @@ flowchart TB
     api -.->|"coach: server-side,<br/>only if ENGINE_URL is set"| engine
 
     queue -->|"lease one solve"| workers
-    workers -->|"run root-ev<br/>EV batches"| crate
-    crate -->|"run-all.sh, publish.sh<br/>/play instances"| pack
+    workers -->|"one solve per job"| rootev
+    rootev --> evout
+    playbin -->|"run-all.sh, then publish.sh"| pack
     pack -->|"read to grade /play"| api
     pack -->|"synced to public/solves/"| next
 ```
@@ -129,8 +132,12 @@ How the pieces divide the work:
 
 ### The coach (M12A)
 
-After a `/play` decision, the API can ask a small language model to explain
-it. This is what is merged so far:
+The API can ask a small language model to explain a `/play` decision. Two
+surfaces are merged: explanations in hand review
+([#59](https://github.com/crey16/PotLuck/issues/59)), and a live coach note
+during a hand ([#60](https://github.com/crey16/PotLuck/issues/60)). The live
+note sits behind a toggle that is remembered in a cookie and is **off by
+default** ([`lib/play/coachLive.ts`](lib/play/coachLive.ts)). Across both:
 
 - **Calls are server-side only.** FastAPI calls a separately developed local
   inference engine ([`api/coach/engine.py`](api/coach/engine.py)). The browser
@@ -158,7 +165,7 @@ with the caveats in that file.
 | Threads inside one solve, 1 → 2 → 4 | 75.67 s → 37.37 s → 19.09 s mean, **2.03× / 3.96×** | [PROFILING.md §4a](solver/PROFILING.md#4a-end-to-end-root-ev-to-convergence-fixture-input-5-runs-per-row) |
 | 12 threads, wider input | **8.1×**, output byte-identical to 1 thread | [PROFILING.md §4b](solver/PROFILING.md#4b-a-wider-input-one-run-each-determinism-check) |
 | Production-shaped solve, 100 flops × 100% ranges | **median 125 s per flop** (30–347 s) | [PROFILING.md §4c](solver/PROFILING.md#4c-production-shaped-runtimes-from-the-completed-m87f-batch-default-threads) |
-| Where the time goes | **66.1%** in postflop-solver's terminal evaluation | [PROFILING.md §5](solver/PROFILING.md#5-profile-findings) |
+| Where the time goes | **66.1%** of single-thread busy time is postflop-solver's terminal evaluation | [PROFILING.md §5](solver/PROFILING.md#5-profile-findings) |
 
 Most of the speed is the engine's own: postflop-solver already parallelises
 each solve with rayon.
@@ -180,7 +187,10 @@ quoted from the unmodified results file
 One 12-thread solve beat three 4-thread solves by about 8%, so the queue's
 `work` command now defaults to **1 worker using every core**. Every arm was
 flagged as running under background load, so only the ordering is relied on,
-not the absolute times. The queue's outputs were byte-identical to solo solves at every
+not the absolute times. **Scope:** this is an 8-flop workload of small
+trees. A full 100-flop production batch, and production-size solves (about
+11 GiB each), were never measured, so the result does not settle those
+([§8d](solver/PROFILING.md#8d-why-concurrency-lost-here)). The queue's outputs were byte-identical to solo solves at every
 setting ([§8e](solver/PROFILING.md#8e-equivalence-correctness)).
 
 ### API load test (#21)
@@ -195,7 +205,7 @@ quoted as production capacity.
 | p95, client-side | 10 VUs | 25 VUs | 50 VUs | 100 VUs | Errors |
 |---|---:|---:|---:|---:|---|
 | `/play` decision | 24 ms | 27 ms | 29 ms | 31 ms | 0.00% at every level |
-| drill answer submit | 30 ms | 35 ms | 36 ms | 37 ms | 1 failed request of 19,500 at 100 VUs |
+| drill answer submit | 30 ms | 35 ms | 36 ms | 37 ms | 0.00% at 10–50 VUs; 0.01% at 100 VUs (1 failed request of the scenario's 19,500) |
 
 Sources: the headline table and per-scenario sections in
 [`loadtest/results/README.md`](loadtest/results/README.md#play-play-decisions-the-heaviest-write),
@@ -206,16 +216,23 @@ and the run report
 
 The #21 `play` run used only 6 flops, which fit the old 6-entry solve cache.
 Replaying it over all 25 flops, before and after sizing the cache to the whole
-pack:
+pack, `/play` decision p95 (client-side):
 
-| At 100 VUs | Before (cache 6) | After (cache 32) |
+| VUs | Before (cache 6) | After (cache 32) |
 |---|---:|---:|
-| `/play` decision p95 | 79 ms | **31 ms** |
-| `/play` decision p99 | 277 ms | **54 ms** |
-| Peak HPA CPU (% of request) | 315% | 141% |
+| 10 | 43 ms | **27 ms** |
+| 25 | 50 ms | **29 ms** |
+| 100 ⚠️ | 79 ms | 31 ms |
 
-Source: [play cache: before/after (#45)](loadtest/results/README.md#play-cache-beforeafter-45).
-Each arm is a single run, in the same environment as #21.
+⚠️ **The 100-VU row overstates the gap.** An unrelated load spike hit the
+laptop during the "before" run's 100-VU level, which can only have made
+"before" look worse. The 10- and 25-VU levels ran clean, and the conclusion
+rests on them. The same spike affects the "before" run's peak HPA CPU, so that
+figure isn't quoted here.
+
+Source: [play cache: before/after (#45)](loadtest/results/README.md#play-cache-beforeafter-45),
+including its caveats. Each arm is a single run, in the same environment as
+#21.
 
 ## Stack
 
