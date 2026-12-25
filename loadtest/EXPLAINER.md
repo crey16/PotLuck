@@ -139,9 +139,11 @@ fixture used exactly those 6 flops, so the #21 `play` run was all cache hits.
 - `prom-export.mjs` saves `process_resident_memory_bytes` per pod, and the
   report adds a **Max RSS/pod (MiB)** column.
 
-**Before/after not measured yet.** The window runs `play` on the 25-flop
-fixture against `main`'s image (cache 6), then against #45's (cache 32).
-See #45's Plan for the success criteria.
+**Measured 2026-12-25** (`results/README.md`, "play cache: before/after"):
+on all 25 flops, decision p95 at 100 VUs went from 79 ms (cache 6) to 31 ms
+(cache 32), with peak HPA CPU 315% → 141% and max RSS per pod 196 MiB
+(under the 256 MiB ceiling; above the 128Mi request, so the request should
+move to 192Mi in a follow-up).
 
 ## Pieces added for the measured run, and why
 
