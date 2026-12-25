@@ -211,7 +211,19 @@ def load_manifest() -> dict[str, Any]:
     return manifest
 
 
-@lru_cache(maxsize=6)
+# Parsed solve files, sized to hold the whole pack (#45). A parsed flop takes
+# about 3.9 MiB, so all 25 come to about 95 MiB per process (fine under the
+# api pod's 384Mi limit). A miss costs about 3.5 ms of json.loads, and that
+# holds the GIL, so it stalls every other request on the pod. With
+# maxsize=6, uniform traffic over 25 flops missed about 3 lookups in 4. The
+# pack is immutable per fingerprint, so a full cache never goes stale. Bounded
+# rather than None so the memory ceiling stays explicit: test_play.py fails
+# if the pack outgrows it. Filled on demand, with no prewarm (that would add
+# about 90 ms to boot and to every Vercel cold start).
+_SOLVE_CACHE_SIZE = 32
+
+
+@lru_cache(maxsize=_SOLVE_CACHE_SIZE)
 def load_solve(flop: str) -> dict[str, Any]:
     if not _FLOP_RE.fullmatch(flop):
         raise SolveDataError("invalid flop id")
