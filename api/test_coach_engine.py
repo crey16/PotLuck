@@ -353,7 +353,8 @@ def test_concurrent_status_calls_probe_once(client, fake) -> None:
     for t in threads:
         t.start()
     for t in threads:
-        t.join()
+        t.join(timeout=10)  # a hung probe must fail the test, not hang the suite
+    assert not any(t.is_alive() for t in threads), "a probe thread hung"
     assert results == [True] * 10
     assert _health_count(fake) == 1
 
@@ -653,3 +654,249 @@ def test_live_engine_smoke() -> None:
     with pytest.raises(EngineError) as ei:
         c.generate(MSGS, max_tokens=5000, timeout=engine_mod.REVIEW_TIMEOUT_S)
     assert ei.value.status == 400
+
+
+# ---------------------------------------------------------------- PR #66 debug: hard deadline
+
+_OK_BODY = json.dumps({"text": " Fold.", "finish_reason": "end_of_text", "choice": None,
+                       "prompt_tokens": 1, "generated_tokens": 1, "cached_tokens": 0,
+                       "prefill_seconds": 0.0, "decode_seconds": 0.0}).encode() + b" " * 400
+
+
+class TrickleServer:
+    """Raw socket server: reads one request, sends ``fast`` at once, then
+    trickles ``slow`` one byte every ``gap`` seconds until the client leaves."""
+
+    def __init__(self, fast: bytes, slow: bytes, gap: float = 0.05) -> None:
+        self.fast, self.slow, self.gap = fast, slow, gap
+        self.sock = socket.socket()
+        self.sock.bind(("127.0.0.1", 0))
+        self.sock.listen(8)
+        self.sock.settimeout(0.1)
+        self.stop = threading.Event()
+        self.thread = threading.Thread(target=self._run, daemon=True)
+        self.thread.start()
+
+    @property
+    def url(self) -> str:
+        return f"http://127.0.0.1:{self.sock.getsockname()[1]}"
+
+    def _run(self) -> None:
+        while not self.stop.is_set():
+            try:
+                conn, _ = self.sock.accept()
+            except OSError:
+                continue
+            with conn:
+                conn.settimeout(2)
+                buf = b""
+                try:
+                    while b"\r\n\r\n" not in buf:
+                        chunk = conn.recv(65536)
+                        if not chunk:
+                            break
+                        buf += chunk
+                    head, _, rest = buf.partition(b"\r\n\r\n")
+                    for line in head.split(b"\r\n"):
+                        if line.lower().startswith(b"content-length:"):
+                            need = int(line.split(b":")[1]) - len(rest)
+                            while need > 0:
+                                need -= len(conn.recv(65536))
+                    conn.sendall(self.fast)
+                    for b in self.slow:
+                        if self.stop.is_set():
+                            break
+                        conn.sendall(bytes([b]))
+                        time.sleep(self.gap)
+                except OSError:
+                    pass
+
+    def close(self) -> None:
+        self.stop.set()
+        self.thread.join(timeout=5)
+        self.sock.close()
+
+
+_HEAD = (b"HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nConnection: close\r\n"
+         b"Content-Length: " + str(len(_OK_BODY)).encode() + b"\r\n")
+
+
+@pytest.mark.parametrize(
+    "fast,slow",
+    [
+        pytest.param(b"", _HEAD + b"\r\n" + _OK_BODY, id="status-line"),
+        pytest.param(b"HTTP/1.1 200 OK\r\n", _HEAD.split(b"\r\n", 1)[1] + b"X-Pad: " + b"a" * 400
+                     + b"\r\n\r\n" + _OK_BODY, id="headers"),
+        pytest.param(_HEAD + b"\r\n", _OK_BODY, id="body"),
+    ],
+)
+@pytest.mark.parametrize("op", ["generate", "health"])
+def test_trickle_respects_total_deadline(fast, slow, op, clock, monkeypatch) -> None:
+    monkeypatch.setattr(engine_mod, "HEALTH_TIMEOUT_S", 0.5)
+    srv = TrickleServer(fast, slow)
+    try:
+        c = EngineClient(srv.url, KEY, clock=clock)
+        start = time.perf_counter()
+        if op == "generate":
+            with pytest.raises(EngineUnavailable):
+                c.generate(MSGS, max_tokens=8, timeout=0.5)
+        else:
+            assert c.is_available() is False
+        assert time.perf_counter() - start < 0.5 + 0.3
+    finally:
+        srv.close()
+
+
+def test_fast_full_response_still_succeeds_through_raw_server(clock) -> None:
+    srv = TrickleServer(_HEAD + b"\r\n" + _OK_BODY, b"")
+    try:
+        res = EngineClient(srv.url, KEY, clock=clock).generate(MSGS, max_tokens=8, timeout=2)
+        assert res.text == " Fold."
+    finally:
+        srv.close()
+
+
+# ---------------------------------------------------------------- PR #66 debug: malformed URLs
+
+BAD_URLS = [
+    "http://exa mple:80",
+    "http://" + "a" * 64 + ".example",
+    "http://" + "a" * 250 + ".example",
+    "http://127.0.0.1:99999",
+    "http://127.0.0.1:0",
+    "http://127.0.0.1:abc",
+    "http://127.0.0.1:-1",
+    "http://[::1",
+    "http://[zz::1]:80",
+    "http://[::1%eth0]:80",
+    "http://-bad-.example",
+    "http://a..b",
+    "http://exa\tmple",
+    "http://ex\x00ample",
+    "http://exämple.test:1",
+    "file:///etc/passwd",
+    "javascript:alert(1)",
+    "gopher://127.0.0.1:70",
+    "http:///path",
+    "http://:80",
+    "  ",
+]
+
+
+@pytest.mark.parametrize("url", BAD_URLS)
+def test_malformed_url_is_unconfigured_and_never_raises(url, monkeypatch) -> None:
+    def boom(*a, **k):
+        raise AssertionError("opened a socket")
+
+    monkeypatch.setattr(socket.socket, "connect", boom)
+    monkeypatch.setattr(socket, "getaddrinfo", boom)
+    c = EngineClient(url, KEY)
+    assert c.is_configured() is False
+    assert c.is_available() is False
+    with pytest.raises(EngineUnavailable):
+        c.generate(MSGS, max_tokens=8, timeout=0.5)
+    assert KEY not in repr(c)
+
+
+@pytest.mark.parametrize("url", ["http://exa mple:80", "http://" + "a" * 64 + ".example"])
+def test_status_endpoint_with_malformed_env_url_is_200_false(url, fresh_singleton, monkeypatch) -> None:
+    monkeypatch.setenv("ENGINE_URL", url)
+    monkeypatch.setenv("ENGINE_API_KEY", KEY)
+    app = FastAPI()
+    app.include_router(router)
+    app.dependency_overrides[current_user_id] = lambda: "user-1"
+    r = TestClient(app, raise_server_exceptions=False).get("/api/coach/status")
+    assert (r.status_code, r.json()) == (200, {"available": False})
+
+
+@pytest.mark.parametrize(
+    "url", ["http://localhost:8090", "http://LOCALHOST:8090/", "https://engine.example.test",
+            "http://[::1]:8090", "http://10.0.0.5", "http://my-host.internal:1", "http://a.b.c.",
+            "http://coach_engine:8090"]
+)
+def test_valid_urls_still_configured(url) -> None:
+    assert EngineClient(url, KEY).is_configured() is True
+
+
+def test_ipv6_default_port_is_not_parsed_from_the_address(monkeypatch) -> None:
+    seen = {}
+
+    def fake_create(addr, *a, **k):
+        seen["addr"] = addr
+        raise ConnectionRefusedError
+
+    monkeypatch.setattr(socket, "create_connection", fake_create)
+    c = EngineClient("http://[::1]", KEY)
+    with pytest.raises(EngineUnavailable):
+        c.generate(MSGS, max_tokens=8, timeout=0.5)
+    assert seen["addr"] == ("::1", 80)
+
+
+def test_unexpected_exception_in_transport_becomes_unavailable(fake, clock, monkeypatch) -> None:
+    def weird(*a, **k):
+        raise UnicodeError("label too long")
+
+    monkeypatch.setattr(socket, "create_connection", weird)
+    c = EngineClient(fake.url, KEY, clock=clock)
+    assert c.is_available() is False
+    with pytest.raises(EngineUnavailable):
+        c.generate(MSGS, max_tokens=8, timeout=0.5)
+
+
+@pytest.mark.parametrize("temp", [float("nan"), float("inf"), float("-inf")])
+def test_generate_non_finite_temperature_is_engine_error_not_sent(client, fake, temp) -> None:
+    with pytest.raises(EngineError):
+        client.generate(MSGS, max_tokens=8, temperature=temp, timeout=1)
+    assert [r for r in fake.requests if r.path == "/generate"] == []
+
+
+def test_generate_bad_messages_is_engine_failure(client) -> None:
+    with pytest.raises(EngineFailure):
+        client.generate([{"role": "user"}], max_tokens=8, timeout=1)  # type: ignore[list-item]
+    with pytest.raises(EngineFailure):
+        client.generate([{"role": "user", "content": object()}], max_tokens=8, timeout=1)  # type: ignore[list-item]
+
+
+# ---------------------------------------------------------------- PR #66 debug: fake matches server.cpp
+
+
+@pytest.mark.parametrize(
+    "raw,fragment",
+    [
+        (b'{"prompt": "x", "temperature": NaN}', "invalid JSON"),
+        (b'{"prompt": "x", "temperature": Infinity}', "invalid JSON"),
+        (b'{"prompt": "x", "temperature": -Infinity}', "invalid JSON"),
+        (b'{"prompt": "x", "max_tokens": 1' + b"0" * 400 + b"}", "number out of range"),
+        (b'{"prompt": "x", "temperature": 1e400}', "number out of range"),
+        (b'{"prompt": "x", "prompt": "y"}', "duplicate key"),
+        (b'{"messages": [{"role": "user", "role": "user", "content": "x"}]}', "duplicate key"),
+        (b"{nope", "invalid JSON at byte"),
+    ],
+)
+def test_fake_json_parser_matches_engine(fake, raw, fragment) -> None:
+    status, body, _ = _call(fake.url, "POST", "/generate", body=raw, headers=_auth())
+    assert status == 400
+    assert fragment in json.loads(body)["error"]
+    assert fake.requests[-1].path == "/generate"
+
+
+def test_fake_strips_query_string(fake) -> None:
+    assert _call(fake.url, "GET", "/health?x=1", headers=_auth())[0] == 200
+    status, _, _ = _call(fake.url, "POST", "/generate?y=2", body={"prompt": "x"}, headers=_auth())
+    assert status == 200
+    assert fake.requests[-1].path == "/generate"
+
+
+@pytest.mark.parametrize("method", ["HEAD", "PATCH", "OPTIONS"])
+def test_fake_other_methods_get_405_on_known_paths(fake, method) -> None:
+    assert _call(fake.url, method, "/health", headers=_auth())[0] == 405
+
+
+def test_fake_checks_content_length_before_auth(fake) -> None:
+    host, port = fake.url.removeprefix("http://").split(":")
+    with socket.create_connection((host, int(port)), timeout=5) as s:
+        s.sendall(b"POST /generate HTTP/1.1\r\nHost: x\r\nConnection: close\r\n\r\n")
+        data = b""
+        while chunk := s.recv(65536):
+            data += chunk
+    assert data.startswith(b"HTTP/1.1 411")

@@ -12,8 +12,17 @@ behaves like ``~/code/inference-engine``'s ``engine serve`` as described in its
   fields, ``max_tokens`` 1-1024, ``temperature`` 0-10, ``top_p`` (0, 1],
   ``seed`` >= 0, ``stop`` <= 16, ``choices`` 1-256, JSON types. A typo in a
   caller's request therefore fails in tests, not only in production;
-- every response is JSON with ``Connection: close``; errors are
-  ``{"error": "..."}``.
+- the body is parsed like ``src/json.cpp``: strict UTF-8, no ``NaN`` or
+  ``Infinity``, numbers must fit a double ("number out of range"), duplicate
+  keys and nesting deeper than 64 are rejected, all as
+  ``400 {"error": "invalid JSON ..."}``;
+- like ``src/http.cpp``, the query string is dropped from the path, and
+  HTTP-level errors (POST/PUT without ``Content-Length`` -> 411, a bad
+  ``Content-Length`` -> 400, over 1 MB -> 413, ``Transfer-Encoding`` -> 501)
+  come before the key check, as ``text/plain``;
+- every other response is JSON with ``Connection: close``; errors are
+  ``{"error": "..."}``. Any method other than the right one gets 405 on a
+  known path (HEAD, PATCH and OPTIONS included).
 
 Scripting::
 
@@ -103,6 +112,61 @@ class RecordedRequest:
 
 class _BadRequest(Exception):
     pass
+
+
+# ---- JSON parsing (a port of src/json.cpp's strictness) ----------------------
+
+MAX_JSON_DEPTH = 64
+
+
+def _reject_constant(name: str) -> Any:
+    raise _BadRequest(f"invalid JSON: unexpected character ({name})")
+
+
+def _finite(text: str) -> float:
+    d = float(text)  # float("1" + "0" * 400) is inf, not an error
+    if not math.isfinite(d):
+        raise _BadRequest("invalid JSON: number out of range")
+    return d
+
+
+def _int(text: str) -> int:
+    _finite(text)
+    return int(text)
+
+
+def _no_duplicates(pairs: list[tuple[str, Any]]) -> dict:
+    out: dict = {}
+    for k, v in pairs:
+        if k in out:
+            raise _BadRequest("invalid JSON: duplicate key")
+        out[k] = v
+    return out
+
+
+def _check_depth(v: Any, depth: int = 0) -> None:
+    if depth > MAX_JSON_DEPTH:
+        raise _BadRequest("invalid JSON: nested too deeply")
+    children = v.values() if isinstance(v, dict) else v if isinstance(v, list) else ()
+    for c in children:
+        _check_depth(c, depth + 1)
+
+
+def parse_json(body: bytes) -> Any:
+    """Parse like the engine: raise ``_BadRequest("invalid JSON ...")``."""
+    try:
+        text = body.decode("utf-8")
+    except UnicodeDecodeError as exc:
+        raise _BadRequest(f"invalid JSON at byte {exc.start}: invalid UTF-8") from None
+    try:
+        value = json.loads(text, parse_constant=_reject_constant, parse_float=_finite,
+                           parse_int=_int, object_pairs_hook=_no_duplicates)
+    except json.JSONDecodeError as exc:
+        raise _BadRequest(f"invalid JSON at byte {exc.pos}: {exc.msg}") from None
+    except RecursionError:
+        raise _BadRequest("invalid JSON: nested too deeply") from None
+    _check_depth(value)
+    return value
 
 
 # ---- validation (a port of request_from_json) --------------------------------
@@ -222,6 +286,15 @@ class _Handler(BaseHTTPRequestHandler):
     def do_DELETE(self) -> None:  # noqa: N802
         self._handle()
 
+    def do_HEAD(self) -> None:  # noqa: N802
+        self._handle()
+
+    def do_PATCH(self) -> None:  # noqa: N802
+        self._handle()
+
+    def do_OPTIONS(self) -> None:  # noqa: N802
+        self._handle()
+
     def _send(self, resp: FakeResponse) -> None:
         delay = resp.delay + self.server.fake.latency
         if delay > 0:
@@ -239,48 +312,50 @@ class _Handler(BaseHTTPRequestHandler):
 
     def _handle(self) -> None:
         fake = self.server.fake
+        path = self.path.split("?", 1)[0]  # http.cpp drops the query string
         body = b""
         length = self.headers.get("Content-Length")
-        too_big = False
-        if length is not None:
-            try:
-                n = int(length)
-            except ValueError:
-                n = -1
-            if n > MAX_BODY_BYTES:
-                too_big = True
-            elif n > 0:
-                body = self.rfile.read(n)
+        http_error: FakeResponse | None = None
+        if self.headers.get("Transfer-Encoding") is not None:
+            http_error = FakeResponse.raw(501, b"chunked request bodies are not supported\n")
+        elif length is not None:
+            if not length or len(length) > 12 or not length.isdigit() or not length.isascii():
+                http_error = FakeResponse.raw(400, b"bad Content-Length\n")
+            elif int(length) > MAX_BODY_BYTES:
+                http_error = FakeResponse.raw(413, b"body too large\n")
+            elif int(length) > 0:
+                body = self.rfile.read(int(length))
+        elif self.command in ("POST", "PUT"):
+            http_error = FakeResponse.raw(411, b"Content-Length required\n")
         parsed: Any = None
-        if body:
-            try:
-                parsed = json.loads(body)
-            except ValueError:
-                parsed = None
+        json_error: str | None = None
+        try:
+            parsed = parse_json(body)
+        except _BadRequest as exc:
+            json_error = str(exc)
         fake._record(RecordedRequest(
             method=self.command,
-            path=self.path,
+            path=path,
             headers={k.lower(): v for k, v in self.headers.items()},
             json=parsed,
             body=body,
         ))
 
+        # Order as in the engine: HTTP parse errors, then the key, then routing.
+        if http_error is not None:
+            return self._send(http_error)
         if not fake._authorized(self.headers.get("Authorization")):
             return self._send(FakeResponse.error(401, "missing or wrong API key"))
-        if self.path == "/health":
+        if path == "/health":
             if self.command != "GET":
                 return self._send(FakeResponse.error(405, "use GET"))
             return self._send(fake.health or FakeResponse.json(200, DEFAULT_HEALTH))
-        if self.path == "/generate":
+        if path == "/generate":
             if self.command != "POST":
                 return self._send(FakeResponse.error(405, "use POST"))
-            if length is None:
-                return self._send(FakeResponse.error(411, "missing Content-Length"))
-            if too_big:
-                return self._send(FakeResponse.error(413, "body over 1 MB"))
             try:
-                if parsed is None:
-                    raise _BadRequest("bad JSON")
+                if json_error is not None:
+                    raise _BadRequest(json_error)
                 validate_generate(parsed)
             except _BadRequest as exc:
                 return self._send(FakeResponse.error(400, str(exc)))
