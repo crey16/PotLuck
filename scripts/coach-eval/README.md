@@ -6,6 +6,9 @@ good (invented-reasoning flags plus a blind rubric). It runs the real engine
 on this Mac (CPU only) against the **local** Supabase stack. It never touches
 `.env.local`, production or a deploy.
 
+**Latest result:** `results/2026-12-25.md`. v1 stays. A tuned candidate
+removed most invented reasons, but it is not shipped; that file explains why.
+
 ## What is here
 
 | file | what |
@@ -15,6 +18,7 @@ on this Mac (CPU only) against the **local** Supabase stack. It never touches
 | `seed_db.py` | seeds the cases into the local DB through the real play API, as player2 |
 | `serve-api.sh` | runs the API for the eval: loopback engine, no `--reload`, coach log to `.local/` |
 | `run_eval.py` | the measured run, through `POST /api/coach/explain` |
+| `engine_proc.py` | starts and restarts the engine binary for `run_eval.py --manage-engine` |
 | `diagnose.py` | in-process tuning tool: shows rejected texts and why (not for final numbers) |
 | `rubric.py` | blind rubric export/import for an independent scorer |
 | `report.py` | writes run reports and the before/after report (with a sanitizer) |
@@ -80,9 +84,12 @@ checkout's `.venv`). Never print `ENGINE_API_KEY`, passwords or tokens.
 5. **Seed:** run `$PY scripts/coach-eval/seed_db.py`. It prints the expected
    and actual verdict for each case and stops on any mismatch. Running it
    again creates nothing new.
-6. **Measure** (in the quiet window; see below):
+6. **Measure** (in the quiet window; see below). Stop the terminal-A engine
+   first: `--manage-engine` starts the engine itself and restarts it before
+   every pass, so no pass rides on another's prefix cache.
    ```sh
-   $PY scripts/coach-eval/run_eval.py --label v1 --reps 3 --quiet-window
+   $PY scripts/coach-eval/seed_db.py --reset
+   $PY scripts/coach-eval/run_eval.py --label v1 --reps 3 --quiet-window --manage-engine
    ```
    It writes `results/<date>-v1.{json,md}`. Leave out `--quiet-window` when
    the machine is busy; the report records that flag and the load average
@@ -94,14 +101,14 @@ checkout's `.venv`). Never print `ENGINE_API_KEY`, passwords or tokens.
 8. **Bump.** Set `PROMPT_VERSION = "coach-prompt:v2"`, re-pin the two lines
    in `api/test_coach_prompt.py`, run pytest, then **restart the API**
    (it does not reload).
-9. **Measure again:** `$PY scripts/coach-eval/run_eval.py --label v2 --reps 3 --quiet-window`.
+9. **Measure again:** `$PY scripts/coach-eval/run_eval.py --label v2 --reps 3 --quiet-window --manage-engine`.
 10. **Rubric and report:**
     ```sh
     $PY scripts/coach-eval/rubric.py export --runs v1 v2
     # an INDEPENDENT agent scores .local/rubric-blind.md -> .local/rubric-scores.json
     $PY scripts/coach-eval/rubric.py import
     $PY scripts/coach-eval/report.py --before v1 --after v2 \
-      --rubric scripts/coach-eval/.local/rubric-summary.json --decision "..."
+      --rubric scripts/coach-eval/.local/rubric-summary.json --decision "..." --notes notes.md
     ```
 11. **Teardown.** Press Ctrl-C in the engine and API terminals, then delete
     `.local/engine.key`. Stopping the stack is optional. **Don't** purge it,
@@ -112,8 +119,9 @@ checkout's `.venv`). Never print `ENGINE_API_KEY`, passwords or tokens.
 The engine runs on the CPU (8 threads) and competes with everything else on
 the machine. Before steps 6 and 9, stop the k3d load-test cluster, solver
 batches, builds, other test runs, any other `engine serve`, and any other
-worktree's `dev:local` that is writing to the local DB. Start when the load
-average is under 2.
+worktree's `dev:local` that is writing to the local DB. This Mac idles at a load
+average of about 3, so the gate is "1-minute load below 5 and falling". Every
+run records the load before and after it.
 
 One 3-rep run takes about 1 warm-up call, 180 measured calls and 60
 cache-hit calls, which is roughly 5–8 minutes. Before and after together,
@@ -133,6 +141,10 @@ window.
   first-pass reply still comes back `cached=true`, the run aborts.
 - Live calls go first, in one seeded order. Review calls follow in a
   different order. One cache-hit pass at the end is reported separately.
+- With `--manage-engine`, the engine restarts before each pass, followed by
+  one warm-up call in that pass's mode. Review latency is then measured with
+  only the shared system prompt cached. Without it, review rides on live's
+  cache: about 300 of 310 prompt tokens were cached in the phase-1 smoke check.
 - A 404 means the seed is gone, and the run aborts. That happened during
   development, when another worktree wiped player2's play rows. Reseed and
   run again.

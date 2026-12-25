@@ -249,7 +249,8 @@ def render_comparison(before: dict, after: dict, rubric: dict | None = None) -> 
     return "\n".join(lines) + "\n"
 
 
-def render_final(before: dict, after: dict, *, rubric: dict | None = None, decision: str = "") -> str:
+def render_final(before: dict, after: dict, *, rubric: dict | None = None, decision: str = "",
+                 notes: str = "") -> str:
     lines = [f"# Coach eval: {before['label']} vs {after['label']} ({after['date']})", ""]
     if decision:
         lines += [f"**Outcome:** {decision}", ""]
@@ -261,6 +262,8 @@ def render_final(before: dict, after: dict, *, rubric: dict | None = None, decis
         lines += [f"## Run {run['label']}", "", "### Metadata", "", *_metadata_table(run["metadata"]), "",
                   "### Summary", "", *_summary_table(run["summary"]), *_breakdown_tables(run["summary"]), "",
                   "### Flags", "", *_flags_lines(run["flags"]), ""]
+    if notes:
+        lines += [notes.strip(), ""]
     lines += ["## Known limits", ""] + [f"- {item}" for item in KNOWN_LIMITS] + [""]
     for run in (before, after):
         lines += [f"## Samples: {run['label']}", ""]
@@ -275,12 +278,14 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--after", default="v2")
     parser.add_argument("--rubric", type=Path, help="rubric summary JSON from rubric.py import")
     parser.add_argument("--decision", default="")
+    parser.add_argument("--notes", type=Path, help="markdown file with extra sections (tuning, wide check)")
     parser.add_argument("--date", default=date_cls.today().isoformat())
     args = parser.parse_args(argv)
     before = load_run(find_run(RESULTS, args.before))
     after = load_run(find_run(RESULTS, args.after))
     rubric = json.loads(args.rubric.read_text("utf8")) if args.rubric else None
-    md = render_final(before, after, rubric=rubric, decision=args.decision)
+    notes = args.notes.read_text("utf8") if args.notes else ""
+    md = render_final(before, after, rubric=rubric, decision=args.decision, notes=notes)
     sanitize(md)
     out = RESULTS / f"{args.date}.md"
     out.write_text(md, "utf8")

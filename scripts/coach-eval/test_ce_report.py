@@ -125,3 +125,9 @@ def test_find_run_picks_latest(tmp_path):
         run["date"] = date
         report.write_run(run, tmp_path)
     assert report.find_run(tmp_path, "v1").name == "2026-12-26-v1.json"
+
+
+def test_final_report_carries_extra_sections():
+    md = report.render_final(make_run("v1"), make_run("v2"), notes="## Tuning\n\nDraft table here.")
+    assert "## Tuning\n\nDraft table here." in md
+    assert md.index("## Tuning") < md.index("## Known limits")
