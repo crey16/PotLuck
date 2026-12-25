@@ -139,3 +139,17 @@ def test_503_is_recorded_not_raised(tmp_path):
     run = run_eval.run(**kwargs)
     assert run["summary"]["all"]["unavailable_503"] == 1
     assert run["cache_hit"]["cached"] == 59
+
+
+def test_a_404_aborts_because_the_seed_is_gone(tmp_path):
+    class Wiped(FakeClient):
+        def explain(self, decision_id, mode, request_id):
+            if len(self.calls) > 5:
+                self.calls.append((decision_id, mode, request_id))
+                return CallResult(404, {"detail": "play decision not found"}, 0.01)
+            return super().explain(decision_id, mode, request_id)
+
+    _, _, kwargs = make(tmp_path, client=Wiped())
+    with pytest.raises(run_eval.SeedMissing, match="seed_db.py"):
+        run_eval.run(**kwargs)
+    assert list(tmp_path.iterdir()) == []

@@ -55,6 +55,16 @@ class CacheNotCleared(RuntimeError):
     """A first-pass reply came from the cache: the numbers would be wrong."""
 
 
+class SeedMissing(RuntimeError):
+    """A seeded decision is gone (404): something deleted the eval user's rows."""
+
+
+def _check_found(result, what: str) -> None:
+    if result.status == 404:
+        raise SeedMissing(f"{what}: decision not found - rerun seed_db.py (and stop whatever "
+                          "is deleting the eval user's play rows)")
+
+
 def orders(cases: list[dict], seed: str) -> tuple[list[dict], list[dict]]:
     a, b = cases[:], cases[:]
     random.Random(f"{seed}:A").shuffle(a)
@@ -81,6 +91,7 @@ def run(*, cases: list[dict], decisions: dict[str, str], warmup_decision_id: str
     by_id = {c["case_id"]: c for c in cases}
 
     warm = client.explain(warmup_decision_id, "live", f"ce-{run_id}-warmup-live-0")
+    _check_found(warm, "warm-up")
     say(f"warm-up: {warm.status} in {warm.wall_s:.2f}s (excluded)")
 
     calls: list[dict] = []
@@ -94,6 +105,7 @@ def run(*, cases: list[dict], decisions: dict[str, str], warmup_decision_id: str
             for case in order:
                 rid = f"ce-{run_id}-{case['case_id']}-{mode}-{rep}"
                 result = client.explain(decisions[case["case_id"]], mode, rid)
+                _check_found(result, f"{case['case_id']} {mode} rep {rep}")
                 body = result.body if isinstance(result.body, dict) else {}
                 if result.status == 200 and body.get("cached"):
                     raise CacheNotCleared(f"{case['case_id']} {mode} rep {rep} came from the cache")
@@ -106,6 +118,7 @@ def run(*, cases: list[dict], decisions: dict[str, str], warmup_decision_id: str
     for case in order_a:
         for mode in MODES:
             result = client.explain(decisions[case["case_id"]], mode, f"ce-{run_id}-{case['case_id']}-{mode}-hit")
+            _check_found(result, f"{case['case_id']} {mode} cache-hit pass")
             body = result.body if isinstance(result.body, dict) else {}
             hits.append({"cached": result.status == 200 and bool(body.get("cached")), "wall_s": result.wall_s})
     meta["load_after"] = round(loadavg(), 2)
@@ -173,15 +186,19 @@ def _git_sha() -> str:
         return "unknown"
 
 
-def _engine_health(url: str) -> dict:
+def _engine_health(url: str, key: str) -> dict:
+    """The engine's /health (needs the key); {} if unreachable. Key never shown."""
     import urllib.request
 
     from localonly import require_loopback
 
     require_loopback("ENGINE_URL", url)
     opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+    req = urllib.request.Request(f"{url.rstrip('/')}/health")
+    if key:
+        req.add_header("authorization", f"Bearer {key}")
     try:
-        with opener.open(f"{url.rstrip('/')}/health", timeout=2) as resp:
+        with opener.open(req, timeout=2) as resp:
             return json.loads(resp.read())
     except Exception:  # noqa: BLE001
         return {}
@@ -205,6 +222,8 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--api", default="http://127.0.0.1:8011")
     parser.add_argument("--engine-url", default=os.environ.get("ENGINE_URL", "http://127.0.0.1:8090"))
     parser.add_argument("--engine-threads", type=int, default=8)
+    parser.add_argument("--key-file", type=Path, default=LOCAL / "engine.key",
+                        help="ENGINE_API_KEY for the engine's /health (else the env var)")
     parser.add_argument("--api-log", type=Path, help="default: newest .local/api-*.log")
     parser.add_argument("--quiet-window", action="store_true", help="this run is in the quiet window")
     parser.add_argument("--date", default=date_cls.today().isoformat())
@@ -224,7 +243,9 @@ def main(argv: list[str] | None = None) -> int:
     log_path = args.api_log or _latest_log()
     if log_path is None:
         raise SystemExit("no .local/api-*.log: start the API with serve-api.sh")
-    health = _engine_health(args.engine_url)
+    key = os.environ.get("ENGINE_API_KEY") or (
+        args.key_file.read_text("utf8").strip() if args.key_file.exists() else "")
+    health = _engine_health(args.engine_url, key)
     user_id = client.user_id()
     metadata = {
         "git_sha": _git_sha(),
