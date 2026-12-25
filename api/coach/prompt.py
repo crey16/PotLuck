@@ -11,9 +11,12 @@ Why it is shaped this way:
   is computed once and reused. Everything that varies (the facts, the length
   rule for live vs review) goes in the user message. ``SYSTEM_PROMPT`` is
   ASCII, has no placeholders and no trailing newline.
-* **Every number in the user message is a fact**, already rounded by
-  ``facts.py`` and formatted with ``:g`` (``2.0`` -> ``2``, ``0.15`` stays),
-  matching the UI's ``Number(v.toFixed(n))``. Sentence counts in the length
+* **Every number in the user message is a fact, and every fact is shown.**
+  Values are rounded by ``facts.py`` exactly as the review UI rounds them and
+  written with ``facts.format_number`` (``2.0`` -> ``2``, ``0.15`` stays),
+  matching the UI's ``Number(v.toFixed(n))``; the only difference from the
+  history table is that it pads losses to "0.20bb" where we write "0.2bb".
+  The set of numbers rendered equals ``DecisionFacts.numbers()`` (tested). Sentence counts in the length
   rule are words, so the model never sees a stray digit. The only other
   digits are card tokens, hand notation and the amount inside an action label
   (which is ``amount_bb``); #56 must treat those as described in ``facts.py``.
@@ -46,7 +49,7 @@ from __future__ import annotations
 import re
 from typing import Any
 
-from api.coach.facts import ActionFact, DecisionFacts
+from api.coach.facts import ActionFact, DecisionFacts, format_number
 
 __all__ = [
     "PROMPT_VERSION",
@@ -123,7 +126,7 @@ def _check_mode(mode: str) -> None:
 
 
 def _num(value: float) -> str:
-    return f"{value:g}"
+    return format_number(value)
 
 
 def _bb(value: float) -> str:
@@ -253,6 +256,8 @@ def _user_message(facts: DecisionFacts, mode: str) -> str:
             lines.append(f"To call: {_bb(facts.to_call_bb)}")
     if facts.equity_pct is not None:
         lines.append(f"Equity: {_num(facts.equity_pct)}%")
+    if facts.ev_tolerance_bb is not None:
+        lines.append(f"Solver margin of error: {_bb(facts.ev_tolerance_bb)}")
     # Legacy postflop rows say "solver" but were never graded by it.
     if facts.verdict != "ungraded" and facts.grading_source in _GRADED_BY:
         lines.append(f"Graded by: {_GRADED_BY[facts.grading_source]}")
@@ -273,6 +278,8 @@ def _user_message(facts: DecisionFacts, mode: str) -> str:
         lines.extend(_option_line(facts, action) for action in facts.actions)
     else:
         lines.append("Options: only your action was recorded.")
+        if facts.ev_known and chosen is not None:
+            lines.append(_option_line(facts, chosen))
 
     lines.extend(("", _INSTRUCTIONS[mode]))
     return "\n".join(lines)
