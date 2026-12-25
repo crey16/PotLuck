@@ -36,7 +36,7 @@ import http from "k6/http";
 import exec from "k6/execution";
 import { check, sleep } from "k6";
 import { SharedArray } from "k6/data";
-import { BASE_URL, buildOptions, describeRun, env, envNumber, think } from "../lib/config.js";
+import { BASE_URL, buildOptions, countInvalid, describeRun, env, envNumber, think } from "../lib/config.js";
 import { authHeaders, requireTokens } from "../lib/auth.js";
 
 const FIXTURE_PATH = env("PLAY_FIXTURE", "../fixtures/play-hands.json");
@@ -148,6 +148,7 @@ export default function iteration() {
       "decision graded": (r) => typeof json(r, "verdict") === "string",
     });
     if (!ok) {
+      countInvalid(res.status, "decision"); // 401 (token) or 409 (fixture) invalidate the run
       if (res.status === 409) {
         console.error(
           `[loadtest play] 409 on ${hand.source_hand_id} at ${step.node_path}: the fixture ` +

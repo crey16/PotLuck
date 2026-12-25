@@ -30,7 +30,7 @@
 
 import http from "k6/http";
 import { check, sleep } from "k6";
-import { BASE_URL, buildOptions, describeRun, envNumber, think } from "../lib/config.js";
+import { BASE_URL, buildOptions, countInvalid, describeRun, envNumber, think } from "../lib/config.js";
 import { authHeaders, requireTokens } from "../lib/auth.js";
 
 // UNSURE ("__unsure__") mirrors lib/drill/contract.ts.
@@ -101,6 +101,7 @@ export default function iteration() {
     },
   });
   if (res.status === 401) {
+    countInvalid(res.status, "attempt");
     // Expired mid-run or revoked. Every following request would 401 too.
     console.error("[loadtest auth] 401 mid-run: token expired or revoked; results are invalid");
   }

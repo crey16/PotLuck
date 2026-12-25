@@ -4,6 +4,7 @@
 // so a run is fully described by its command line, which the results script
 // records next to the numbers.
 
+import { Counter } from "k6/metrics";
 import { checkTarget } from "./guard.js";
 
 export function env(name, fallback) {
@@ -82,6 +83,23 @@ export function stepName(level) {
   return `c${level}`;
 }
 
+// ---------------------------------------------------------------------------
+// Responses that make a run INVALID rather than slow: a 401 mid-run (tokens
+// expired or revoked) or a play 409 (fixture no longer matches the server's
+// solve branch). They fail their checks and so look exactly like "a threshold
+// breached past the knee"; counting them separately, with a count==0
+// threshold, puts them in --summary-export where results/verdict.mjs (run by
+// measure.sh) refuses the run.
+
+export const invalidResponses = new Counter("loadtest_invalid_responses");
+
+/** Count `status` if it invalidates the run; returns true when it did. */
+export function countInvalid(status, what) {
+  if (status !== 401 && status !== 409) return false;
+  invalidResponses.add(1, { status: String(status), what });
+  return true;
+}
+
 /** Highest VU count any step can use: the token pool must cover it. */
 export function maxVus() {
   const top = Math.max(...LEVELS);
@@ -107,6 +125,7 @@ export function buildOptions({ exec = "default", primary }) {
     // Whole-run gates, so a CI dispatch has one pass/fail.
     http_req_failed: [`rate<${ERROR_RATE}`],
     checks: ["rate>0.99"],
+    loadtest_invalid_responses: ["count==0"],
   };
 
   LEVELS.forEach((level, index) => {

@@ -23,7 +23,8 @@
 # 15 min per scenario plus up to ~4 min of HPA scale-down between scenarios:
 # ~55 min for health+drill+play. Override any of LEVELS/STEP_S/GAP_S/THINK_S/LABEL
 # from the environment. k6 exit 99 (a threshold breached past the knee) is
-# expected and not a failure; anything else is, and the script exits 1 at the end.
+# expected in a measured run and a failure in --dry; any 401/409 mid-run makes
+# the run invalid (results/verdict.mjs); failures make the script exit 1 at the end.
 set -uo pipefail
 
 here="$(cd "$(dirname "$0")" && pwd)"
@@ -48,6 +49,9 @@ else
 fi
 export LEVELS STEP_S GAP_S THINK_S LABEL
 export BASE_URL="${BASE_URL:-http://localhost:8088}"
+# Local only, by construction: the k3d Ingress on this machine.
+[[ "$BASE_URL" =~ ^http://(localhost|127\.0\.0\.1)(:[0-9]+)?/?$ ]] \
+  || { echo "[measure] refusing: BASE_URL must be http://localhost or http://127.0.0.1 (got $BASE_URL)" >&2; exit 1; }
 export TOKENS_FILE="$here/tokens/tokens.json"
 max_vus="$(tr ',' '\n' <<<"$LEVELS" | sort -n | tail -1)"
 
@@ -72,20 +76,25 @@ fi
 # --- hold the machine awake for exactly as long as this script runs
 caffeinate -dimsu -w $$ &
 
-# --- Prometheus port-forward (needed by prom-export.mjs)
+# --- cleanup first, so nothing started below can be orphaned by a `die`
 pf=""
+hpa=""
+cleanup() { [[ -n "$hpa" ]] && kill "$hpa" 2>/dev/null; [[ -n "$pf" ]] && kill "$pf" 2>/dev/null; true; }
+trap cleanup EXIT
+
+# --- Prometheus port-forward (needed by prom-export.mjs)
 if ! curl -sf "localhost:$PROM_PORT/-/ready" >/dev/null; then
   kubectl -n $NS port-forward svc/prometheus "$PROM_PORT:9090" >/dev/null 2>&1 & pf=$!
   for _ in $(seq 20); do curl -sf "localhost:$PROM_PORT/-/ready" >/dev/null && break; sleep 0.5; done
   curl -sf "localhost:$PROM_PORT/-/ready" >/dev/null || die "Prometheus is not reachable on localhost:$PROM_PORT"
 fi
-hpa=""
-cleanup() { [[ -n "$hpa" ]] && kill "$hpa" 2>/dev/null; [[ -n "$pf" ]] && kill "$pf" 2>/dev/null; true; }
-trap cleanup EXIT
 
 # --- fresh accounts + tokens, one per VU at the highest level
 say "minting $max_vus accounts / tokens (3h)"
-node "$here/tokens/mint-local.mjs" --count "$max_vus" --ttl-hours 3 2>&1 | grep -v last-applied || die "mint-local failed"
+# grep only filters kubectl's last-applied warning; `|| true` so an all-filtered
+# output is not a failure. pipefail still carries node's own exit status.
+node "$here/tokens/mint-local.mjs" --count "$max_vus" --ttl-hours 3 2>&1 | { grep -v last-applied || true; } \
+  || die "mint-local failed"
 
 stamp="$(date -u +%Y%m%dT%H%M%SZ)"
 if [[ $mode == dry ]]; then out_root="$here/results/scratch"; prefix="dry-"; else out_root="$here/results/runs"; prefix="$stamp-"; fi
@@ -136,16 +145,23 @@ for s in "${scenarios[@]}"; do
   rm -rf "$dir"; mkdir -p "$dir"
   "$here/hpa-log.sh" >"$dir/hpa.tsv" 2>"$here/results/scratch/hpa-$s.err" & hpa=$!
   say "$s: LEVELS=$LEVELS STEP_S=$STEP_S GAP_S=$GAP_S → $dir"
-  OUT_DIR="$dir" "$here/run.sh" "$s"
-  status=$?
+  # k6's console (incl. the scenarios' 401/409 messages) is kept next to the run.
+  OUT_DIR="$dir" "$here/run.sh" "$s" 2>&1 | tee "$dir/k6.log"
+  status=${PIPESTATUS[0]}
   kill "$hpa" 2>/dev/null; wait "$hpa" 2>/dev/null; hpa=""
-  case $status in
-    0) ;;
-    99) echo "[measure] $s: a threshold was breached (k6 exit 99): expected past the knee" ;;
-    *) echo "[measure] $s: k6 exited $status" >&2; failed+=("$s(k6 $status)") ;;
-  esac
+  # Valid run? 0 ok; 99 ok only in a measured run (past the knee); any
+  # 401/409 (summary counter or k6.log) invalidates it. results/verdict.mjs.
+  if v="$(node "$here/results/verdict.mjs" "$dir" "$mode" "$status" 2>&1)"; then
+    say "$s: k6 exit $status: $v"
+  else
+    say "$s: k6 exit $status: $v"; failed+=("$s(invalid run, k6 $status)")
+  fi
   node "$here/results/prom-export.mjs" "$dir" --prom "http://localhost:$PROM_PORT" || failed+=("$s(prom-export)")
-  [[ -s "$dir/summary.json" ]] && node "$here/results/report.mjs" "$dir/summary.json"
+  if [[ -s "$dir/summary.json" ]]; then
+    node "$here/results/report.mjs" "$dir/summary.json" || failed+=("$s(report)")
+  else
+    failed+=("$s(no summary)")
+  fi
 done
 
 say "done: ${scenarios[*]} → $out_root/$prefix*"
