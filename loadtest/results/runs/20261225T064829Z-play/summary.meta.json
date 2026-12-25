@@ -1,0 +1,23 @@
+{
+  "scenario": "play",
+  "label": "laptop k3d (M4 Pro, Docker VM 12 CPU/7.75 GiB), api HPA 1-4, 2 DB conns/pod, THINK_S=1, local data",
+  "base_url": "http://localhost:8088",
+  "profile": "vus",
+  "levels": [
+    10,
+    25,
+    50,
+    100
+  ],
+  "step_s": 180,
+  "gap_s": 30,
+  "think_s": 1,
+  "p95_ms": 500,
+  "p99_ms": 0,
+  "error_rate": 0.01,
+  "started_at": "2026-12-25T07:21:20Z",
+  "ended_at": "2026-12-25T07:34:56Z",
+  "k6_exit_status": 0,
+  "git_sha": "e43f2ea",
+  "command": "BASE_URL=http://localhost:8088 LEVELS=10,25,50,100 STEP_S=180 GAP_S=30 THINK_S=1 loadtest/run.sh play"
+}

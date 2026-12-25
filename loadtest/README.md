@@ -13,10 +13,10 @@ separate test project (`tokens/provision.mjs`) is only for a cloud run.
 > smallest connection limits and holds real users' data. The scripts refuse the
 > production hosts with no override (see [Guards](#guards)).
 
-**Status (2026-12-25):** harness built and tested; the 1-VU dry run of
-`health`, `drill` and `play` passed on the local k3d cluster. The measured run
-(`loadtest/measure.sh`, ~55 min) has not happened yet, so no headline number
-exists and `results/runs/` holds no run. See [Before real numbers](#before-real-numbers).
+**Status (2026-12-25): measured.** On the local k3d cluster, `drill` held
+**100 concurrent users at 38 ms p95, 0.01% errors** (THINK_S=1), with the api
+HPA scaling 1→4. No level broke a threshold, so that is a floor, not a
+capacity. Tables, plots and caveats: [`results/README.md`](results/README.md).
 
 ## Layout
 

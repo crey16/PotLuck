@@ -5,15 +5,12 @@ before it gets slow or starts failing. It was **built with AI coding
 agents**, like the rest of this repo; nobody hand-wrote it. `README.md` is the
 reference (every knob and file); this file explains the ideas.
 
-> **Status (2026-12-25): no headline number yet.** The harness, the
-> local-cluster wiring and the guards are built and tested (30 unit tests),
-> and a **1-VU dry run** of `health`, `drill` and `play` passed end to end on
-> the local k3d cluster: auth probe, play's pack check, 0 failed requests,
-> 100% checks, the HPA log, the Prometheus export and the report all worked.
-> A dry run is a smoke test, not a measurement. The measured run
-> (`loadtest/measure.sh`, ~55 min) waits for a quiet window on AC power; an
-> earlier attempt died of battery drain and sleep. `results/runs/` holds no
-> run yet.
+> **Status (2026-12-25): measured, once, on a laptop.** `drill` held 100
+> concurrent users at 38 ms p95 with 0.01% errors (1 request in 19,500), and
+> `play`'s decisions 100 users at 31 ms p95, while the HPA scaled 1→4. No
+> level broke a threshold, so the knee was **not** found: read it as "at
+> least 100 users on this laptop", never as production capacity. Everything,
+> with caveats: [`results/README.md`](results/README.md).
 
 ## What each scenario simulates, and why
 
