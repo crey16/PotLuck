@@ -107,6 +107,29 @@ for v in "postgresql://u:p@db.example.com:5432/postgres" "https://db.example.com
   expect_code "(d) non-loopback refused: '$v'" 2 "$code" "$out"
 done
 
+echo "guard: userinfo tricks and multi-host DSNs"
+for v in 'http://evil\@127.0.0.1:54321' 'http://evil\\@127.0.0.1' 'http://127.0.0.1\@evil.example' \
+         'http://a@b@127.0.0.1:54321' 'http://127.0.0.1\evil.example' \
+         'postgresql://u:p@127.0.0.1:54322/postgres?host=db.example.com' \
+         'postgresql://u:p@127.0.0.1:54322/postgres?sslmode=disable&HOST=db.example.com' \
+         'postgresql://u:p@127.0.0.1:54322/postgres?hostaddr=10.0.0.5' \
+         'postgresql://u:p@127.0.0.1:54322/postgres?host=localhost,db.example.com' \
+         'postgresql://u:p@127.0.0.1:54322/postgres?host=%2Fvar%2Frun' \
+         'postgresql://u:p@127.0.0.1:54322,db.example.com:5432/postgres' \
+         'postgresql://u:p@db.example.com:5432,127.0.0.1:54322/postgres' \
+         'postgresql://u:p@[::1]:54322,[2001:db8::1]:5432/postgres' \
+         'postgresql://u:p@127.0.0.1:54322,/postgres'; do
+  out="$(guard_call localdb_guard_target DATABASE_URL "$v" 2>&1)"; code=$?
+  expect_code "trick refused: $v" 2 "$code" "$out"
+done
+for v in 'postgresql://u:p@127.0.0.1:54322,localhost:54323,[::1]:54324/postgres' \
+         'postgresql://u:p@127.0.0.1:54322/postgres?host=localhost&hostaddr=127.0.0.1' \
+         'postgresql://u:p@127.0.0.1:54322/postgres?host=127.0.0.1,localhost&sslmode=disable' \
+         'postgresql://u:p@127.0.0.1:54322/postgres?application_name=hostile'; do
+  out="$(guard_call localdb_guard_target DATABASE_URL "$v" 2>&1)"; code=$?
+  expect_code "all-local multi-host passes: $v" 0 "$code" "$out"
+done
+
 echo "guard: production markers without an env file"
 out="$(env -i PATH="/usr/bin:/bin" POTLUCK_APP_ROOT="$APP" POTLUCK_PROD_ENV_FILE="$APP/missing.env" \
   bash -c '. "$1"; localdb_guard_target SUPABASE_URL http://127.0.0.1:54321' _ "$HERE/guard.sh" 2>&1)"; code=$?
@@ -247,6 +270,98 @@ if [ -f "$APP/npx.env" ]; then
 else
   bad "dev.sh reached npx" "$out"
 fi
+
+echo "state: one shared signing key and users file for every worktree"
+# `supabase gen signing-key` shim writes a fresh key into the app's
+# supabase/signing_keys.json and records that it ran.
+state_app() {
+  new_app
+  STATE="$SCRATCH/state.$RANDOM$RANDOM"
+  cat > "$SHIMS/supabase" <<SHIM
+#!/usr/bin/env bash
+echo "supabase \$*" >> "$MARKER"
+if [ "\$1 \$2" = "gen signing-key" ]; then echo "[{\"kid\":\"\$RANDOM\$RANDOM\"}]" > supabase/signing_keys.json; fi
+SHIM
+}
+state_call() { # run a state.sh function in $APP with the shared dir $STATE
+  (cd "$APP" && run_isolated POTLUCK_LOCALDB_HOME="$STATE" bash -c '. "$1"; shift; "$@"' _ "$HERE/state.sh" "$@")
+}
+perm() { stat -f '%Lp' "$1" 2>/dev/null || stat -c '%a' "$1"; }
+gens() { local n; n="$(grep -c "gen signing-key" "$MARKER" 2>/dev/null)"; echo "${n:-0}"; }
+
+state_app
+out="$(state_call localdb_sync_signing_key 2>&1)"; code=$?
+expect_code "fresh: key sync succeeds" 0 "$code" "$out"
+expect_code "fresh: generated exactly once" 1 "$(gens)" "$out"
+if [ -s "$STATE/signing_keys.json" ] && cmp -s "$STATE/signing_keys.json" "$APP/supabase/signing_keys.json"; then ok "fresh: worktree key equals shared key"; else bad "fresh: worktree key equals shared key" "$out"; fi
+expect_code "fresh: shared dir is mode 700" 700 "$(perm "$STATE")" ""
+expect_code "fresh: shared key is mode 600" 600 "$(perm "$STATE/signing_keys.json" 2>/dev/null)" ""
+SHARED_KEY="$(cat "$STATE/signing_keys.json" 2>/dev/null)"
+out="$(state_call localdb_sync_signing_key 2>&1)"
+expect_code "rerun: no new key generated" 1 "$(gens)" "$out"
+if [ -n "$SHARED_KEY" ] && [ "$(cat "$STATE/signing_keys.json")" = "$SHARED_KEY" ]; then ok "rerun: shared key unchanged"; else bad "rerun: shared key unchanged"; fi
+
+FIRST_STATE="$STATE"
+state_app
+STATE="$FIRST_STATE"
+out="$(state_call localdb_sync_signing_key 2>&1)"
+expect_code "second worktree: no key generated" 0 "$(gens)" "$out"
+if [ -n "$SHARED_KEY" ] && [ "$(cat "$APP/supabase/signing_keys.json" 2>/dev/null)" = "$SHARED_KEY" ]; then ok "second worktree: reuses the shared key"; else bad "second worktree: reuses the shared key"; fi
+
+echo '[{"kid":"stale"}]' > "$APP/supabase/signing_keys.json"
+out="$(state_call localdb_sync_signing_key 2>&1)"
+if [ -n "$SHARED_KEY" ] && [ "$(cat "$APP/supabase/signing_keys.json")" = "$SHARED_KEY" ]; then ok "differing worktree key is replaced by the shared one"; else bad "differing worktree key is replaced by the shared one"; fi
+
+state_app
+echo '[{"kid":"adopt-me"}]' > "$APP/supabase/signing_keys.json"
+out="$(state_call localdb_sync_signing_key 2>&1)"
+expect_code "adopt: existing worktree key adopted, none generated" 0 "$(gens)" "$out"
+if grep -q adopt-me "$STATE/signing_keys.json" 2>/dev/null; then ok "adopt: shared key is the worktree's key"; else bad "adopt: shared key is the worktree's key"; fi
+
+# A stack that is already running is the source of truth: its auth container
+# holds the key it signs with, so adopt that instead of generating a new one.
+running_auth_shim() {
+  cat > "$SHIMS/docker" <<SHIM
+#!/usr/bin/env bash
+echo "docker \$*" >> "$MARKER"
+if [ "\$1" = inspect ]; then printf 'PATH=/bin\nGOTRUE_JWT_KEYS=[{"kid":"running-kid","alg":"ES256","d":"x"}]\nOTHER=1\n'; fi
+SHIM
+}
+state_app
+running_auth_shim
+out="$(state_call localdb_sync_signing_key 2>&1)"
+expect_code "running stack, no shared key: none generated" 0 "$(gens)" "$out"
+if grep -q running-kid "$STATE/signing_keys.json" 2>/dev/null && grep -q running-kid "$APP/supabase/signing_keys.json"; then ok "running stack: its key becomes the shared and worktree key"; else bad "running stack: its key becomes the shared and worktree key" "$out"; fi
+
+state_app
+mkdir -p "$STATE"; echo '[{"kid":"stale-shared"}]' > "$STATE/signing_keys.json"
+running_auth_shim
+out="$(state_call localdb_sync_signing_key 2>&1)"
+if grep -q running-kid "$STATE/signing_keys.json"; then ok "running stack: a different shared key is replaced by the running one"; else bad "running stack: a different shared key is replaced by the running one" "$out"; fi
+expect_code "running stack: still no key generated" 0 "$(gens)" "$out"
+
+state_app
+printf 'LOCALDB_PLAYER1_PASSWORD=legacy\n' > "$APP/.env.localdev.users"
+out="$(state_call localdb_link_users 2>&1)"; code=$?
+expect_code "users: link succeeds" 0 "$code" "$out"
+if [ -L "$APP/.env.localdev.users" ] && [ "$(readlink "$APP/.env.localdev.users")" = "$STATE/users.env" ]; then ok "users: worktree file is a symlink to the shared file"; else bad "users: worktree file is a symlink to the shared file" "$(ls -l "$APP/.env.localdev.users")"; fi
+if grep -q legacy "$STATE/users.env" 2>/dev/null; then ok "users: legacy worktree file adopted when no shared file"; else bad "users: legacy worktree file adopted when no shared file"; fi
+expect_code "users: shared file is mode 600" 600 "$(perm "$STATE/users.env" 2>/dev/null)" ""
+
+FIRST_STATE="$STATE"
+state_app
+STATE="$FIRST_STATE"
+printf 'LOCALDB_PLAYER1_PASSWORD=other\n' > "$APP/.env.localdev.users"
+out="$(state_call localdb_link_users 2>&1)"
+if grep -q legacy "$STATE/users.env" 2>/dev/null && [ -L "$APP/.env.localdev.users" ]; then ok "users: shared file wins over a second worktree's copy"; else bad "users: shared file wins over a second worktree's copy"; fi
+
+state_app
+out="$( (state_call localdb_with_lock sleep 1 & state_call localdb_with_lock true; wait) 2>&1)"; code=$?
+expect_code "lock: concurrent holders both finish" 0 "$code" "$out"
+if [ ! -e "$STATE/lock" ]; then ok "lock: released afterwards"; else bad "lock: released afterwards"; fi
+mkdir -p "$STATE/lock" && echo 999999 > "$STATE/lock/pid"
+out="$(state_call localdb_with_lock true 2>&1)"; code=$?
+expect_code "lock: stale lock from a dead pid is taken over" 0 "$code" "$out"
 
 echo
 echo "$PASS passed, $FAIL failed"

@@ -107,6 +107,52 @@ _localdb_host() {
   esac
 }
 
+# Every host a URL/DSN would connect to, one per line, lowercased. Covers
+# libpq multi-host authorities (h1:p1,h2:p2) and host=/hostaddr= query
+# parameters. Prints "!invalid" for shapes that parsers disagree on: a
+# backslash or more than one '@' in the authority, or an empty host.
+_localdb_hosts() {
+  local v rest authority hostport query item key val old_ifs
+  v="$(_localdb_lower "$1")"
+  case "$v" in *://*) ;; *) return 0 ;; esac
+  rest="${v#*://}"
+  authority="${rest%%[/?#]*}"
+  case "$authority" in
+    *\\*|*@*@*) echo '!invalid'; return 0 ;;
+  esac
+  hostport="${authority##*@}"
+  old_ifs="$IFS"; IFS=,
+  for item in $hostport""; do
+    case "$item" in
+      \[*\]*) item="${item#\[}"; item="${item%%\]*}" ;;
+      *) item="${item%%:*}" ;;
+    esac
+    if [ -z "$item" ]; then echo '!invalid'; else printf '%s\n' "$item"; fi
+  done
+  IFS="$old_ifs"
+  case "$hostport" in *,) echo '!invalid' ;; esac
+  case "$rest" in
+    *\?*)
+      query="${rest#*\?}"
+      query="${query%%#*}"
+      IFS='&'
+      for item in $query; do
+        key="${item%%=*}"
+        val="${item#*=}"
+        case "$key" in
+          host|hostaddr)
+            IFS=,
+            for val in $val""; do
+              val="${val#\[}"; val="${val%\]}"
+              if [ -z "$val" ]; then echo '!invalid'; else printf '%s\n' "$val"; fi
+            done
+            IFS='&' ;;
+        esac
+      done
+      IFS="$old_ifs" ;;
+  esac
+}
+
 # Username part of a URL/DSN (before ':' or '@'), lowercased.
 _localdb_user() {
   local v rest authority
@@ -142,9 +188,9 @@ _localdb_load_prod_markers() {
     for key in $LOCALDB_TARGET_KEYS; do
       val="$(_localdb_env_value "$f" "$key")"
       [ -n "$val" ] || continue
-      host="$(_localdb_host "$val")"
       user="$(_localdb_user "$val")"
-      if [ -n "$host" ] && ! _localdb_is_loopback "$host"; then
+      for host in $(_localdb_hosts "$val"); do
+      if [ "$host" != '!invalid' ] && ! _localdb_is_loopback "$host"; then
         _localdb_add_marker "$host"
         case "$host" in
           *.supabase.co|*.supabase.com)
@@ -158,6 +204,7 @@ _localdb_load_prod_markers() {
             IFS="$old_ifs" ;;
         esac
       fi
+      done
       case "$user" in
         postgres.?*) _localdb_add_marker "${user#postgres.}" ;;
       esac
@@ -184,12 +231,16 @@ EOF
 
 # localdb_guard_target LABEL VALUE - VALUE must be loopback and not production.
 localdb_guard_target() {
-  local label="$1" value="${2:-}" host
+  local label="$1" value="${2:-}" hosts host
   _localdb_check_markers "$label" "$value"
-  host="$(_localdb_host "$value")"
-  if [ -z "$host" ] || ! _localdb_is_loopback "$host"; then
-    _localdb_die "$label is not a loopback address (allowed hosts: 127.0.0.1, localhost, ::1)"
-  fi
+  hosts="$(_localdb_hosts "$value")"
+  [ -n "$hosts" ] || _localdb_die "$label is not a loopback address (allowed hosts: 127.0.0.1, localhost, ::1)"
+  while IFS= read -r host; do
+    _localdb_is_loopback "$host" || \
+      _localdb_die "$label is not a loopback address (every host must be 127.0.0.1, localhost or ::1; no userinfo tricks)"
+  done <<EOF
+$hosts
+EOF
 }
 
 # Check the database/API targets in the current environment, if set.
