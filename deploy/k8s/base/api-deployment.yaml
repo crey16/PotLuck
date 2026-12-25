@@ -109,7 +109,9 @@ spec:
             requests:
               # The HPA's CPU percentage is computed against this number.
               cpu: 100m
-              memory: 128Mi
+              # A warm pod: the solve cache holds the whole pack (#45), and
+              # the measured peak was 196 MiB/pod at 100 VUs (#74).
+              memory: 192Mi
             limits:
               # Memory limit only. A CPU limit causes CFS throttling, which
               # shows up as p95 spikes that look like an app bug.

@@ -195,7 +195,7 @@ rather than computing. Requests can pile up while CPU stays low.
 
 | | CPU request | CPU limit | Memory request | Memory limit |
 |---|---|---|---|---|
-| api | 100m | none | 128Mi | 384Mi |
+| api | 100m | none | 192Mi | 384Mi |
 | web | 100m | none | 128Mi | 512Mi |
 
 **Why:** the numbers come from measurements on the local cluster (see the
@@ -203,9 +203,18 @@ proof below).
 
 - **CPU:** idle use was 4–7m, which is 0.4–0.7% of one core.
 - **Memory:** api used about 53Mi and web about 62Mi at idle. The memory
-  request is roughly twice that, and the limit leaves room for spikes. A pod
-  that passes its memory limit is killed and restarted, which is better than
-  it slowly starving its neighbours.
+  request started at roughly twice that (128Mi for both), and the limit
+  leaves room for spikes. A pod that passes its memory limit is killed and
+  restarted, which is better than it slowly starving its neighbours.
+- **api memory, raised to 192Mi (#74):** since #45 the api caches every
+  solve file in the pack, so a warm pod holds more than an idle one. The
+  load test measured a peak of 196 MiB per pod at 100 virtual users
+  (`loadtest/results/README.md`, "play cache: before/after"). The request
+  now matches a warm pod, so the scheduler reserves what the pod really
+  uses. The 384Mi limit is unchanged. On the local cluster, 4 api pods (plus
+  1 during a rollout) now reserve 960Mi; with web, Postgres, the
+  observability stack and k3s's own pods that is about 2 GiB of the
+  7.75 GiB Docker VM, so it still fits on one node.
 - **CPU request:** it is what the HPA's 70% is measured against, so 100m
   means "scale when a pod averages 70m".
 - **No CPU limit:** on purpose. A CPU limit makes Linux pause the program
@@ -218,8 +227,8 @@ proof below).
 - *Setting requests equal to limits* (the "Guaranteed" class) gives the
   most predictable performance, but costs the most.
 
-These are starting values. #21's load test should replace them with real
-numbers.
+These were starting values. #21's load test checked them under load; the
+api memory request was raised from 128Mi after #45's measurements (#74).
 
 ### Probes
 

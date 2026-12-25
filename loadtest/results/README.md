@@ -133,7 +133,7 @@ flops: about 4 MiB is allocated per miss, and the churn fragments the heap.
 C (6 flops cached) shows the live baseline at ~110 MiB. A's 196 MiB is above
 the pod's 128Mi memory **request**, so the follow-up from #45's Plan applies:
 raise `requests.memory` to 192Mi so the scheduler reserves what the pod uses.
-Not done here (no manifest changes in #45).
+Not done in #45 (no manifest changes there); done in #74.
 
 Caveats specific to these runs, on top of the general ones below:
 
