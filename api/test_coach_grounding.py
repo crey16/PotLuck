@@ -179,7 +179,17 @@ C_ZERO = dataclasses.replace(
     ),
 )
 
-FIXTURES = {"A": A, "Ab": Ab, "R": R, "P": P, "P2": P2, "L": L, "B": B, "A1": A1, "C_ZERO": C_ZERO}
+FIXTURES = {
+    "A": A,
+    "Ab": Ab,
+    "R": R,
+    "P": P,
+    "P2": P2,
+    "L": L,
+    "B": B,
+    "A1": A1,
+    "C_ZERO": C_ZERO,
+}
 
 
 @pytest.mark.parametrize("name", sorted(FIXTURES))
@@ -198,7 +208,14 @@ NO = False
 
 # (id, fixture, text, ok, unmatched, contradictions)
 CASES = [
-    (1, A, "Call was one of the solver's best options here, with 54% equity.", OK, [], []),
+    (
+        1,
+        A,
+        "Call was one of the solver's best options here, with 54% equity.",
+        OK,
+        [],
+        [],
+    ),
     (2, A, "Calling 1.8bb into a 7.3bb pot is fine.", OK, [], []),
     (3, A, "The solver calls 58% and raises to 4.5bb 42% of the time.", OK, [], []),
     (4, A, "You have 55% equity.", NO, ["55%"], []),
@@ -247,7 +264,14 @@ CASES = [
     (47, R, "Fold costs 0bb.", NO, ["0bb"], []),
     (48, R, "Folding is not a mistake here.", OK, [], []),
     (49, R, "Folding is a small mistake here.", NO, [], ["mistake"]),
-    (50, P, "Folding costs 0.37bb, inside the solver's margin of error of 0.31bb.", OK, [], []),
+    (
+        50,
+        P,
+        "Folding costs 0.37bb, inside the solver's margin of error of 0.31bb.",
+        OK,
+        [],
+        [],
+    ),
     (51, P, "Folding costs about 0.4bb.", NO, ["0.4bb"], []),
     # Preflop frequencies are never shown (pure 0/100 best response), so
     # they are not facts (precision amendment on #52; the plan predates it).
@@ -343,7 +367,12 @@ def test_correct_verdict_flags_negative_terms(text, flag):
 
 @pytest.mark.parametrize(
     "text",
-    ["You played it well.", "Well played.", "This decision was the best.", "You got this right."],
+    [
+        "You played it well.",
+        "Well played.",
+        "This decision was the best.",
+        "You got this right.",
+    ],
 )
 def test_blunder_verdict_flags_praise_of_the_players_action(text):
     assert check(text, Ab).contradictions != []
@@ -354,7 +383,9 @@ def test_blunder_verdict_allows_naming_the_best_option():
 
 
 def test_ungraded_verdict_flags_both_lists():
-    assert check("Your raise was correct.", B).contradictions == ["Your raise was correct"]
+    assert check("Your raise was correct.", B).contradictions == [
+        "Your raise was correct"
+    ]
     assert check("That raise is a blunder.", B).contradictions == ["blunder"]
 
 
@@ -475,7 +506,8 @@ def test_extract_numbers_table(text, expected):
         ("a third of the time", [(D(100) / D(3), "pct")]),
         ("three-quarters of the pot", [(D("0.75"), "pot_frac")]),
         ("a half-pot bet", [(D("0.5"), "pot_frac")]),
-        ("3/4", [(D(75), "pct")]),
+        ("3/4", [(D("0.75"), "ratio")]),
+        ("two options and nine outs", [(D(-1), "word")]),
         ("one big blind", [(D(1), "bb")]),
         ("ninety nine percent", [(D(99), "pct")]),
         ("one hundred percent", [(D(100), "pct")]),
@@ -563,7 +595,9 @@ P_INACC = dataclasses.replace(
 )
 
 # Reference ranges with a real verdict (schema-valid, not written today).
-REF = dataclasses.replace(B, verdict="correct", actions=(_act("Raise", "raise", chosen=True),))
+REF = dataclasses.replace(
+    B, verdict="correct", actions=(_act("Raise", "raise", chosen=True),)
+)
 
 # Loss rounds to 0 but the action is not best (raw 0.004 vs 0.0).
 ALMOST = _facts(
@@ -712,14 +746,23 @@ _KIND_WORD = {
     "raise": "Raise",
     "all_in": "All In",
 }
-_RAW_CODE = {"check": "X", "fold": "F", "call": "C", "bet": "B", "raise": "R", "all_in": "A"}
+_RAW_CODE = {
+    "check": "X",
+    "fold": "F",
+    "call": "C",
+    "bet": "B",
+    "raise": "R",
+    "all_in": "A",
+}
 _RANKS = "23456789TJQKA"
 _SUITS = "shdc"
 
 
 def _random_hand_class(rng, street):
     if street != "preflop":
-        return rng.choice([None, "high_card", "one_pair", "two_pair", "three_of_a_kind", "flush"])
+        return rng.choice(
+            [None, "high_card", "one_pair", "two_pair", "three_of_a_kind", "flush"]
+        )
     a, b = rng.choice(_RANKS), rng.choice(_RANKS)
     return a + b if a == b else a + b + rng.choice("so")
 
@@ -753,7 +796,9 @@ def _random_facts(rng: random.Random) -> DecisionFacts:
             if street != "preflop":  # preflop frequencies are never facts
                 freq = round_pct(rng.random() * 100)
         if ev_known and rng.random() < 0.95:
-            loss = rng.choice((0.0, rng.randint(0, 20) * 0.05, rng.uniform(0, 7), 0.004))
+            loss = rng.choice(
+                (0.0, rng.randint(0, 20) * 0.05, rng.uniform(0, 7), 0.004)
+            )
         raw_losses.append(loss)
         rows.append((label, kind, amount, freq, loss, i == chosen_index))
 
@@ -919,3 +964,200 @@ def test_ground_logs_failures_without_text(caplog):
     assert records[0].decision_id == "d-1"
     assert records[0].unmatched == ["55%"]
     assert all(BAD not in r.getMessage() for r in records)
+
+
+# --------------------------------------------------------------------------
+# Adversarial regression corpus (PR #67 test report)
+#
+# Every bypass the adversarial tester found is a case here. FB mirrors the
+# real fact set from the report: flop 6s5d4h, BTN, Fold chosen, blunder,
+# numbers() = [11.8, 2.7, 54.1, 0.0, 3.65, 99.2, 11.3, 0.8].
+# --------------------------------------------------------------------------
+
+FB = _facts(
+    board=("6s", "5d", "4h"),
+    position="BTN",
+    pot_bb=11.8,
+    to_call_bb=2.7,
+    equity_pct=54.1,
+    verdict="blunder",
+    actions=(
+        _act("Fold", "fold", None, 0.0, 3.65, chosen=True),
+        _act("Call", "call", None, 99.2, 0.0, best=True),
+        _act("Raise to 11.3bb", "raise", 11.3, 0.8, 0.0, best=True),
+    ),
+)
+
+# FB with 50% equity, so "half your equity" would equal a fact if read as 50%.
+FB50 = dataclasses.replace(FB, equity_pct=50.0)
+
+# Preflop 22 (pocket pair hand used as cover).
+P22 = dataclasses.replace(P, hand_class="22")
+
+# Blunder with Call chosen.
+CB = dataclasses.replace(
+    FB,
+    actions=(
+        _act("Fold", "fold", None, 99.2, 0.0, best=True),
+        _act("Call", "call", None, 0.8, 3.65, chosen=True),
+    ),
+)
+
+# Inaccuracy with Fold chosen.
+FI = dataclasses.replace(FB, verdict="inaccuracy")
+
+
+def test_regression_fixture_numbers():
+    assert sorted(FB.numbers()) == sorted([11.8, 2.7, 54.1, 0.0, 3.65, 99.2, 11.3, 0.8])
+
+
+@pytest.mark.parametrize(
+    "facts,text",
+    [
+        # BLOCKING: unit spellings and unitless numbers.
+        (FB, "Folding costs 0 BBs."),
+        (FB, "Folding costs 0 big-blinds."),
+        (FB, "Folding costs 0 blinds."),
+        (FB, "Folding costs 0 blind."),
+        (FB, "Folding here costs 0."),
+        (FB, "Folding costs 0.0 in EV."),
+        (FB, "Folding costs 0.8 blinds."),
+        (FB, "You had 54.1 equity."),
+        (FB, "Raising to 11.3bb works 0.8 of the time."),
+        (FB, "Your equity is 0.992 here."),  # Call's frequency, not equity
+        (FB, "Your equity is 0.0 here."),
+        (FB, "The solver calls 3/4 of these."),
+        # Number words without a unit.
+        (FB, "Your equity is about fifty-five."),
+        (FB, "You were getting three-to-one odds."),
+        (FB, "You had nine outs."),
+        (FB50, "Folding loses half your equity."),
+        (FB, "Folding throws away zero."),
+        (FB, "Calling wins twice as often."),
+        # Ordinals used as values.
+        (FB, "This is the 54th percentile."),
+        (FB, "You are 3rd to act and lose a 12th of the pot."),
+        (FB, "Your hand is in the 1st percentile."),
+        # Masks must take whole tokens.
+        (FB, "#11.8 is the pot."),
+        (FB, "Option 3.65 is fold."),
+        (FB, "Fold loses 2.5s worth."),
+        (FB, "Calling with 2.7 cards costs 3.65bb."),
+        # Hand notation used as cover.
+        (P22, "Your equity with 22 is 22 here."),
+        (P22, "With 22 you win 22 times in 100."),
+    ],
+)
+def test_regression_bypasses_fail(facts, text):
+    result = check(text, facts, verdict_check=False)
+    assert result.ok is False, result
+    assert result.unmatched, result
+
+
+def test_known_limit_value_level_matching():
+    # "11.8 blinds" is 11.8bb, which is the pot: a real bb fact used as a
+    # loss. Telling which fact a number refers to is out of scope (Known
+    # limits); the unit itself is now recognised either way.
+    assert check("Folding costs 11.8 blinds.", FB).ok
+    assert check("Folding costs 11.8bb.", FB).ok
+
+
+def test_regression_clean_boundary_unitless_zero_fails():
+    text = clean("First. Second costs 0.\n15bb", "live")
+    assert text == "First. Second costs 0."
+    assert check(text, FB).ok is False
+
+
+@pytest.mark.parametrize(
+    "facts,text",
+    [
+        (FB, "Folding costs 3.65 BBs."),
+        (FB, "Folding costs 3.65 bbs."),
+        (FB, "Folding costs 3.65 big-blinds."),
+        (FB, "Folding costs 3.65 Big Blinds."),
+        (FB, "Folding costs 3.65 blinds."),
+        (FB, "The pot was 11.8 blinds."),
+        (FB, "You had 54.1 per cent equity."),
+        (FB, "You had 54.1 Percent equity."),
+        (FB, "Your equity is 0.541 here."),
+        (FB, "Fold costs 3.65bb; the 6s 5d 4h board gives Call 99.2%."),
+        (FB, "On 6s 5d 4h you have one pair."),
+        (FB, "Call is one of the best options here."),
+        (FB, "Two pair or three of a kind would raise; a three-bet is rare."),
+        (FB, "Nobody folds here and no one should."),
+        (FB, "Calling is the better one here."),
+        (FB, "Your 1st choice, Option 2, is the wrong one."),
+        (P22, "With 22 on the button, folding costs 0.37bb."),
+        (P22, "Pocket 22s are close to a fold."),
+        (P22, "Holding 22, the solver raises to 2.5bb."),
+    ],
+)
+def test_regression_legitimate_text_still_grounds(facts, text):
+    result = check(text, facts, verdict_check=False)
+    assert result.ok, result
+
+
+@pytest.mark.parametrize(
+    "facts,text",
+    [
+        (FB, "Folding was correct here."),
+        (FB, "Folding here is the right move."),
+        (FB, "Good fold."),
+        (FB, "That was a great fold."),
+        (FB, "You made the right decision."),
+        (FB, "That was a great play."),
+        (FB, "This is the best play."),
+        (FB, "This was not a mistake."),
+        (FB, "Folding wasn\u2019t a mistake."),
+        (FB, "There is no mistake here."),
+        (FB, "Your fold was great."),
+        (CB, "Calling was the correct play."),
+        (CB, "Nice call."),
+        (FI, "Folding isn't an inaccuracy."),
+        (FI, "Your fold wasn't wrong at all."),
+        (FB, "Calling is the best play, but folding is right too."),
+    ],
+)
+def test_regression_praise_on_a_bad_verdict_is_flagged(facts, text):
+    assert check(text, facts).contradictions, text
+
+
+@pytest.mark.parametrize(
+    "facts,text",
+    [
+        (FB, "Call was the best option."),
+        (FB, "Your fold was not correct."),
+        (FB, "Folding isn\u2019t correct here."),
+        (FB, "Folding gives up too much; the solver calls."),
+        (FB, "The best play was to call, so folding is a blunder."),
+        (FI, "Folding is slightly worse but not a blunder."),
+        (FB, "It's not just a mistake, it's a blunder."),
+    ],
+)
+def test_regression_honest_text_on_a_bad_verdict_is_not_flagged(facts, text):
+    assert check(text, facts).contradictions == [], text
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "Folding would have been a mistake here.",
+        "Calling wasn\u2019t a mistake.",
+        "A common mistake is to fold here, but calling is right.",
+        "The wrong-way risk is low; calling is fine.",
+    ],
+)
+def test_regression_correct_verdict_false_positives(text):
+    assert check(text, A).contradictions == [], text
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "Calling would be a mistake here.",
+        "Calling was a mistake.",
+        "Calling isn\u2019t right; a mistake.",
+    ],
+)
+def test_regression_correct_verdict_still_flags_the_chosen_action(text):
+    assert check(text, A).contradictions, text

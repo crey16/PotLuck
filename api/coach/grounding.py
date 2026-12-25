@@ -9,37 +9,55 @@ is used. The template always grounds.
 
 Decisions (from the #56 Plan):
 
-D1. Pipeline. NFKC-normalise; map U+2212, U+2013 and U+2014 to ``-`` and
-    U+2044 to ``/``. Then MASK the spans that hold digits but are not number
+D1. Pipeline. NFKC-normalise; map U+2212, U+2013 and U+2014 to ``-``,
+    U+2044 to ``/`` and curly apostrophes (U+2018/U+2019) to ``'``. Then MASK the spans that hold digits but are not number
     claims (replaced by spaces, so offsets survive), then extract numbers
     from what is left. Masked, in order:
       1. board strings, 2+ cards with no separator: ``Kd7h2s``;
       2. cards: ``9s``, ``10h``, ``7♥``, ``9S``, ``9 of spades``;
       3. 169 notation with a letter rank: ``T9s``, ``AKo``, ``A5``;
-      4. pocket-pair digits ``22``-``99`` only when they ARE the hand (equal
-         to ``facts.hand_class``, optional plural ``s``, or after ``pocket`` /
-         ``pair of``) and are not followed by ``%``, percent, bb, big blind
-         or a decimal point. ``33`` with hand 33 is masked; ``33%`` is not;
-         ``33`` on a flop decision is checked (and fails);
+      4. pocket-pair digits ``22``-``99``: any pair after ``pocket`` /
+         ``pair of``; this decision's hand (``facts.hand_class``) only when it
+         is introduced as a hand (``with`` / ``holding`` / ``hands like``
+         before it, or a plural ``33s``). Never when a unit, a decimal
+         point, ``equity``, ``outs`` or ``times`` follows. Only the hand
+         token is exempt: in "equity with 22 is 22" the second 22 is checked
+         (and fails); ``33%`` is checked; ``33`` on a flop decision fails;
       5. jargon and vocab: ``3-bet``, ``4bet``, ``3 of a kind``, ``two pair``,
          ``two-tone``, ``3-way``;
-      6. ordinals and list markers: ``1st``, ``Option 2``, ``#3``, and a
-         line-leading ``1.``;
+      6. single-digit position ordinals and list markers: ``1st``, ``3rd``,
+         ``Option 2``, ``#3``, and a line-leading ``1.``. A percentile is a
+         value, and ``54th`` / ``12th`` are checked (and fail);
       7. small counts: ``2 options``, ``3 cards`` (NOT ``outs``: an outs
-         count is a derived claim and must fail).
+         count is a derived claim and must fail);
+      8. non-quantity number words (the D3 exempt list).
+    No mask ever takes part of a number: a span preceded by ``<digit>.`` or
+    followed by ``.<digit>`` stays, so ``#11.8`` / ``option 3.65`` / ``2.5s``
+    are checked whole, never as a leftover ``.8``.
 D2. Number grammar. Digits with optional commas, decimals, ``.5`` and a sign;
     lookbehind ``(?<!\\d)(?<!\\d\\.)``. There is deliberately no letter
-    lookbehind: ``B33`` and ``costs2bb`` are checked. Units: ``%``, percent,
-    per cent, pct -> pct; bb, big blind(s) -> bb; else none. Ranges
+    lookbehind: ``B33`` and ``costs2bb`` are checked. Units, case-insensitive:
+    ``%``, percent, per cent, pct -> pct; bb, bbs, big blind(s), big-blind(s),
+    blind(s) -> bb; else none. Ranges
     (``40-50%``, ``40 to 50%``, ``between 42 and 58 percent``) yield both
     ends, and the second end's unit is copied to the first. ``a/b`` followed
-    by pot -> pot_frac; bare ``a/b`` -> pct 100*a/b. Fraction words (half, a
+    by pot -> pot_frac; a bare ``a/b`` has no unit (ratio, never a fact). Fraction words (half, a
     third, a quarter, two-thirds, three-quarters): + pot -> pot_frac; + the
     time -> pct ("half the time" is a frequency claim); ``half a big blind``
     -> 0.5 bb. Signs are dropped (the UI shows losses as ``-0.15bb``).
-D3. Number words are checked only when a unit follows: ``two big blinds`` ->
-    2 bb, ``fifty-eight percent`` -> 58 pct. "two options" or "one of the
-    best" are ignored.
+D3. Number words. With a unit they are read as numbers and matched:
+    ``two big blinds`` -> 2 bb, ``fifty-eight percent`` -> 58 pct. Any other
+    number word is a unitless claim and FAILS: ``fifty-five``,
+    ``three-to-one``, ``nine outs``, ``half your equity``, ``twice``,
+    ``zero``. Words: zero-ninety, hundred, thousand, million, dozen, half,
+    third, quarter, fourth, fifth, tenth (and plurals), twice, thrice,
+    double, triple. Exempt (non-quantities, masked in D1): ``one of``;
+    ``one/two pair``; ``three/four of a kind``; ``three-bet`` etc.;
+    ``two-tone`` / ``three-way``; pronoun ``one`` after a determiner
+    (``no one``, ``the one``, ``this one``, ``the better one``...);
+    ``third/fourth/fifth street``; ``double/triple barrel``, ``double
+    paired/suited/gutshot``; ``nine-high``; small counts ``two options`` /
+    ``three cards`` (same nouns as D1.7). "a" is not a number word.
 D4. Years and times are not exempt. ``2024`` fails and is retried.
 D5. Matching is exact numeric equality (Decimal, so ``2bb`` == ``2.00bb``)
     with ``facts.numbers()``, which is exactly the set of numbers the prompt
@@ -48,9 +66,12 @@ D5. Matching is exact numeric equality (Decimal, so ``2bb`` == ``2.00bb``)
     "nothing", preflop frequencies are never shown, so none of those are
     numbers). Typed by unit: pct text against equity and frequencies; bb
     text against pot, to-call, tolerance, amounts and losses; unitless text
-    against every fact, or, if 0 < v < 1, against ``v*100`` in the pct set
-    (``0.541`` = 54.1% equity). pot_frac never
-    matches: no bet-sizing percentage is ever stored. There is NO coarser
+    FAILS (a bare ``0`` would otherwise match Fold's 0% frequency and read
+    as "costs 0"), with one exception: a decimal strictly between 0 and 1
+    that equals the shown equity as a fraction (``0.541`` = 54.1% equity;
+    a frequency is not accepted this way, and ``0`` / ``0.0`` never is).
+    pot_frac, ratio and number words never match: no bet-sizing
+    percentage is ever stored. There is NO coarser
     rounding tolerance: if "0bb" could match any loss under 0.5bb, "folding
     costs 0bb" would pass for a real 0.35bb inaccuracy. More precision than
     stored also fails (``54.12%`` vs 54.1; ``54%`` vs 54.1). Precision is
@@ -59,13 +80,27 @@ D5. Matching is exact numeric equality (Decimal, so ``2bb`` == ``2.00bb``)
     re-rounds.
 D6. Amounts inside action labels are facts: ``Raise to 4.5bb`` grounds on
     ``amount_bb`` 4.5; ``Raise to 5bb`` fails.
-D7. Verdict check, a narrow guard, not a judge. A term preceded within three
-    tokens by not/n't/no/never/nothing/hardly is skipped. Correct or
-    acceptable: flag mistake, blunder, inaccura*, misplay, wrong, error,
-    "bad call" etc. (but not "margin of error" / "standard error").
-    Inaccuracy or blunder: flag only praise of the player's action ("your
-    fold was correct", "you played it well", "well played"); "Call was the
-    best option" is fine. Ungraded: flag both lists.
+D7. Verdict check, a keyword guard, not a judge (no NLP). Apostrophes are
+    straight after D1. A term preceded, within three tokens of the same
+    clause, by not/n't/no/never/nothing/hardly is skipped.
+    Correct or acceptable: flag mistake, blunder, inaccura*, misplay, wrong
+    (not ``wrong-way``), error, "bad call" etc. Not flagged: "margin of
+    error", "standard error", "a common/typical mistake"; and a
+    counterfactual about a DIFFERENT action: the clause names a non-chosen
+    action and has would/could/might ("Folding would have been a mistake"
+    on a chosen Call). "Calling would be a mistake" on a chosen Call is
+    flagged.
+    Inaccuracy or blunder: flag praise (correct, right, good, great, nice,
+    fine, optimal, best, perfect, excellent, smart, solid, sound) of the
+    player's action: "your fold was correct", "this is the best play",
+    "you made the right decision", "you played it well", "well played",
+    and with the CHOSEN action's word forms: "Good fold", "Folding (here)
+    was (the) correct (play)". Also flag a denial: "not a mistake", "wasn't
+    wrong", "no mistake", "nothing wrong", and "not a blunder" / "not an
+    inaccuracy" for that verdict ("not a blunder" on an inaccuracy is
+    true and allowed). Naming another option as best ("Call was the best
+    option" on a chosen Fold, "the best play was to call") is fine.
+    Ungraded: flag both praise and negative lists.
 D8. ``clean`` runs first: cut at any ChatML token, collapse whitespace, drop
     an incomplete trailing sentence, cap at ``MAX_SENTENCES[mode]``. A
     sentence ends at ``[.!?]`` followed by space or end, so ``4.5bb`` is not
@@ -114,7 +149,7 @@ __all__ = [
 
 log = logging.getLogger(__name__)
 
-Unit = Literal["pct", "bb", "none", "pot_frac"]
+Unit = Literal["pct", "bb", "none", "pot_frac", "ratio", "word"]
 Source = Literal["llm", "llm_retry", "template"]
 Mode = Literal["live", "review"]
 
@@ -147,7 +182,16 @@ def _check_mode(mode: str) -> None:
 # D1: normalisation and masking
 # --------------------------------------------------------------------------
 
-_DASHES = str.maketrans({"\u2212": "-", "\u2013": "-", "\u2014": "-", "\u2044": "/"})
+_DASHES = str.maketrans(
+    {
+        "\u2212": "-",
+        "\u2013": "-",
+        "\u2014": "-",
+        "\u2044": "/",
+        "\u2019": "'",
+        "\u2018": "'",
+    }
+)
 
 
 def _normalise(text: str) -> str:
@@ -157,52 +201,119 @@ def _normalise(text: str) -> str:
 _B = r"(?<![A-Za-z0-9])"
 _E = r"(?![A-Za-z0-9])"
 _RANK = r"(?:10|[2-9TJQKA])"
-_UNIT_AHEAD = r"\s*(?:%|percent|per\s+cent|pct|bb|big\s+blind|\.\d)"
-_RANK_WORD = r"(?:10|[2-9]|two|three|four|five|six|seven|eight|nine|ten|jack|queen|king|ace)"
+_UNIT_AHEAD = r"\s*(?:%|percent|per\s+cent|pct|bb|big[\s-]+blind|blind|\.\d)"
+_RANK_WORD = (
+    r"(?:10|[2-9]|two|three|four|five|six|seven|eight|nine|ten|jack|queen|king|ace)"
+)
 
 _MASKS: list[re.Pattern[str]] = [
     re.compile(_B + rf"(?:{_RANK}[shdc]){{2,}}" + _E),
     re.compile(_B + rf"{_RANK}[shdc\u2660\u2665\u2666\u2663]" + _E),
     re.compile(_B + r"(?:10|[2-9])[SHDC]" + _E),
-    re.compile(_B + _RANK_WORD + r"\s+of\s+(?:spades|hearts|diamonds|clubs)" + _E, re.I),
+    re.compile(
+        _B + _RANK_WORD + r"\s+of\s+(?:spades|hearts|diamonds|clubs)" + _E, re.I
+    ),
     re.compile(_B + r"[2-5]-?bets?" + _E, re.I),
     re.compile(_B + r"[2-4]\s+pairs?" + _E, re.I),
     re.compile(_B + r"[34]\s+of\s+a\s+kind" + _E, re.I),
     re.compile(_B + r"\d-way" + _E, re.I),
-    re.compile(_B + r"\d+(?:st|nd|rd|th)" + _E, re.I),
+    # Single-digit position ordinals only ("1st choice", "3rd to act"); a
+    # percentile is a value, and "54th" / "12th" are checked as numbers.
+    re.compile(
+        _B + r"[1-9](?:st|nd|rd|th)" + _E + r"(?!\s*(?:percentile|%|percent))", re.I
+    ),
     re.compile(_B + r"option\s+#?\d+" + _E, re.I),
     re.compile(r"#\d+" + _E),
     re.compile(r"^[ \t]*\d+[.)](?=\s)", re.M),
     re.compile(
-        _B + r"[1-9](?=\s+(?:options?|actions?|choices?|cards?|streets?|players?)" + _E + ")",
+        _B
+        + r"[1-9](?=\s+(?:options?|actions?|choices?|cards?|streets?|players?)"
+        + _E
+        + ")",
         re.I,
     ),
 ]
+
+# Number words that are not quantities (D3). Everything else that is a
+# number word ("fifty-five", "three-to-one", "nine outs", "half", "twice")
+# is a number claim and, having no unit, fails.
+_WORD_EXEMPT: list[re.Pattern[str]] = [
+    re.compile(r"\bone\s+of\b", re.I),  # "one of the solver's best options"
+    re.compile(r"\b(?:one|two)[\s-]+pairs?\b", re.I),  # hand names
+    re.compile(r"\b(?:three|four)\s+of\s+a\s+kind\b", re.I),
+    re.compile(r"\b(?:two|three|four|five)[\s-]?bets?\b", re.I),  # "three-bet"
+    re.compile(r"\b(?:two|three|four)[\s-](?:tone|way)\b", re.I),  # board / pot type
+    re.compile(
+        r"\b(?:no|the|this|that|which|each|every|any|another|other|right|wrong|best"
+        r"|better|worse|only)\s+one\b",
+        re.I,
+    ),  # pronoun "one"
+    re.compile(r"\b(?:third|fourth|fifth)\s+street\b", re.I),
+    re.compile(
+        r"\b(?:one|two|three|four|five)\s+(?=(?:options?|actions?|choices?|cards?|streets?"
+        r"|players?)\b)",
+        re.I,
+    ),  # small counts, like "2 options" (not "nine outs")
+    re.compile(r"\b(?:double|triple)[\s-]+(?:barrel\w*|paired|suited|gut\w*)\b", re.I),
+    re.compile(
+        r"\b(?:two|three|four|five|six|seven|eight|nine|ten)[\s-]+high\b", re.I
+    ),  # "nine-high"
+]
+
 _HAND_169 = re.compile(_B + r"[2-9TJQKA]{2}[so]?" + _E)
-_POCKET = re.compile(_B + r"([2-9])\1s?" + _E)
-_POCKET_LEAD = re.compile(r"(?:pocket|pair\s+of)\s+$", re.I)
+_POCKET = re.compile(_B + r"([2-9])\1(s?)" + _E)
+# Words that introduce a hand ("with 22", "holding 22", "pocket 22").
+_POCKET_LEAD = re.compile(
+    r"\b(?:pocket|pair\s+of|with|holding|hold|held|hands?\s+like)\s+$", re.I
+)
+_POCKET_VALUE_AHEAD = re.compile(r"\s*(?:equity|outs?|times?|percentile|ev)\b", re.I)
 _UNIT_AHEAD_RE = re.compile(_UNIT_AHEAD, re.I)
+# A mask never takes part of a number: "#11.8" or "option 3.65" must not
+# leave ".8" / ".65" behind, and "2.5s" is not the card "5s".
+_NUM_BEFORE = re.compile(r"\d[.,]$")
+_NUM_AFTER = re.compile(r"[.,]\d")
 
 
 def _blank(text: str, start: int, end: int) -> str:
     return text[:start] + " " * (end - start) + text[end:]
 
 
+def _inside_number(text: str, start: int, end: int) -> bool:
+    return bool(_NUM_BEFORE.search(text[:start]) or _NUM_AFTER.match(text, end))
+
+
 def _mask(text: str, facts: DecisionFacts | None) -> str:
-    """Blank out non-claim digit spans (D1); the result has the same length."""
+    """Blank out non-claim spans (D1); the result has the same length."""
     for pattern in _MASKS:
+        for m in pattern.finditer(text):
+            if not _inside_number(text, m.start(), m.end()):
+                text = _blank(text, m.start(), m.end())
+    for pattern in _WORD_EXEMPT:
         for m in pattern.finditer(text):
             text = _blank(text, m.start(), m.end())
     for m in _HAND_169.finditer(text):
-        if re.search(r"[TJQKA]", m.group()):
+        if re.search(r"[TJQKA]", m.group()) and not _inside_number(
+            text, m.start(), m.end()
+        ):
             text = _blank(text, m.start(), m.end())
     hand = facts.hand_class if facts is not None else None
     for m in _POCKET.finditer(text):
         token = m.group()
+        lead = _POCKET_LEAD.search(text[: m.start()])
+        always = lead and not lead.group().lower().startswith(
+            ("with", "hold", "held", "hand")
+        )
         is_hand = hand is not None and token.rstrip("s") == hand
-        if not (is_hand or _POCKET_LEAD.search(text[: m.start()])):
+        # Only the hand token itself is exempt: it must be introduced as a
+        # hand ("with 22", "pocket 22", "22s"), never a bare 22 that could be
+        # a value ("equity with 22 is 22").
+        if not (always or (is_hand and (lead or m.group(2)))):
             continue
-        if _UNIT_AHEAD_RE.match(text, m.end()):
+        if _UNIT_AHEAD_RE.match(text, m.end()) or _POCKET_VALUE_AHEAD.match(
+            text, m.end()
+        ):
+            continue
+        if _inside_number(text, m.start(), m.end()):
             continue
         text = _blank(text, m.start(), m.end())
     return text
@@ -214,7 +325,10 @@ def _mask(text: str, facts: DecisionFacts | None) -> str:
 
 _NUM = r"[+-]?(?:\d{1,3}(?:,\d{3})+|\d+)(?:\.\d+)?|[+-]?\.\d+"
 _LB = r"(?<!\d)(?<!\d\.)"
-_UNIT = r"(?:\s*(?P<{0}>%|percent\b|per\s+cent\b|pct\b|bb(?![a-z])|big\s+blinds?\b))?"
+_PCT_UNIT = r"%|percent\b|per\s+cent\b|pct\b"
+_BB_UNIT = r"bbs?(?![a-z])|big[\s-]+blinds?\b|blinds?\b"
+_ANY_UNIT = f"{_PCT_UNIT}|{_BB_UNIT}"
+_UNIT = r"(?:\s*(?P<{0}>" + _ANY_UNIT.replace("{", "{{").replace("}", "}}") + "))?"
 _POT = r"\s*(?:-\s*)?(?:of\s+the\s+)?pot\b"
 _TIME = r"\s+(?:of\s+)?the\s+time\b"
 
@@ -223,7 +337,9 @@ _ONES = (
     "fourteen fifteen sixteen seventeen eighteen nineteen"
 ).split()
 _TENS = "twenty thirty forty fifty sixty seventy eighty ninety".split()
-_WORD_VALUES = {w: i for i, w in enumerate(_ONES)} | {w: 20 + 10 * i for i, w in enumerate(_TENS)}
+_WORD_VALUES = {w: i for i, w in enumerate(_ONES)} | {
+    w: 20 + 10 * i for i, w in enumerate(_TENS)
+}
 _WORD_NUM = r"(?:(?:one|a)\s+hundred|hundred|(?:{tens})(?:[-\s](?:{ones9}))?|(?:{ones}))".format(
     tens="|".join(_TENS),
     ones9="|".join(_ONES[1:10]),
@@ -237,14 +353,12 @@ _FRACTION_WORDS = {
     "thirds": Decimal(2) / Decimal(3),
     "quarters": Decimal(3) / Decimal(4),
 }
-_FRAC_WORD = (
-    r"\b(?P<fw>half|(?:a|one)\s+third|(?:a|one)\s+quarter|two[-\s]thirds|three[-\s]quarters)"
-)
+_FRAC_WORD = r"\b(?P<fw>half|(?:a|one)\s+third|(?:a|one)\s+quarter|two[-\s]thirds|three[-\s]quarters)"
 
-_RE_HALF_BB = re.compile(r"\bhalf\s+a\s+big\s+blind\b", re.I)
+_RE_HALF_BB = re.compile(r"\bhalf\s+a\s+(?:big[\s-]+blind|blind|bb)\b", re.I)
 _RE_FRAC_WORD = re.compile(_FRAC_WORD + rf"(?:(?P<pot>{_POT})|(?P<time>{_TIME}))", re.I)
 _RE_WORD_UNIT = re.compile(
-    rf"\b(?P<w>{_WORD_NUM})\s*(?P<u>%|percent\b|per\s+cent\b|pct\b|bb(?![a-z])|big\s+blinds?\b)",
+    rf"\b(?P<w>{_WORD_NUM})\s*(?P<u>{_ANY_UNIT})",
     re.I,
 )
 _RE_SLASH = re.compile(rf"{_LB}(?P<a>\d+)\s*/\s*(?P<b>\d+)(?P<pot>{_POT})?", re.I)
@@ -254,6 +368,17 @@ _RE_RANGE = re.compile(
     re.I,
 )
 _RE_SINGLE = re.compile(rf"{_LB}(?P<n>{_NUM}){_UNIT.format('u')}", re.I)
+# Any number word left after the unit-bearing forms are consumed (D3).
+_BARE_WORDS = (
+    _ONES
+    + _TENS
+    + "hundred hundreds thousand thousands million millions dozen dozens half halves "
+    "third thirds quarter quarters fourth fourths fifth fifths tenth tenths "
+    "twice thrice double triple".split()
+)
+_RE_BARE_WORD = re.compile(
+    r"\b(?:" + "|".join(sorted(_BARE_WORDS, key=len, reverse=True)) + r")\b", re.I
+)
 
 
 def _unit_of(suffix: str | None) -> Unit:
@@ -276,7 +401,9 @@ def _word_value(words: str) -> Decimal:
 def _extract(text: str) -> list[Number]:
     found: list[Number] = []
 
-    def take(m: re.Match[str], start: int, end: int, value: Decimal, unit: Unit) -> None:
+    def take(
+        m: re.Match[str], start: int, end: int, value: Decimal, unit: Unit
+    ) -> None:
         found.append(Number(value=value, unit=unit, raw=text[start:end], start=start))
 
     work = text
@@ -300,7 +427,9 @@ def _extract(text: str) -> list[Number]:
     consume(_RE_FRAC_WORD, frac_word)
     consume(
         _RE_WORD_UNIT,
-        lambda m: take(m, m.start(), m.end(), _word_value(m.group("w")), _unit_of(m.group("u"))),
+        lambda m: take(
+            m, m.start(), m.end(), _word_value(m.group("w")), _unit_of(m.group("u"))
+        ),
     )
 
     def slash(m: re.Match[str]) -> None:
@@ -309,10 +438,8 @@ def _extract(text: str) -> list[Number]:
             ratio = a / b
         except (InvalidOperation, ArithmeticError):
             ratio = Decimal(-1)  # never equal to a fact
-        if m.group("pot"):
-            take(m, m.start(), m.end(), ratio, "pot_frac")
-        else:
-            take(m, m.start(), m.end(), ratio * 100, "pct")
+        # A bare "3/4" has no unit, so it is never a fact (D5).
+        take(m, m.start(), m.end(), ratio, "pot_frac" if m.group("pot") else "ratio")
 
     consume(_RE_SLASH, slash)
 
@@ -330,8 +457,11 @@ def _extract(text: str) -> list[Number]:
     consume(_RE_RANGE, range_)
     consume(
         _RE_SINGLE,
-        lambda m: take(m, m.start(), m.end(), _decimal(m.group("n")), _unit_of(m.group("u"))),
+        lambda m: take(
+            m, m.start(), m.end(), _decimal(m.group("n")), _unit_of(m.group("u"))
+        ),
     )
+    consume(_RE_BARE_WORD, lambda m: take(m, m.start(), m.end(), Decimal(-1), "word"))
     return sorted(found, key=lambda n: n.start)
 
 
@@ -368,7 +498,8 @@ def _fact_sets(facts: DecisionFacts) -> tuple[set[Decimal], set[Decimal]]:
         to_call_bb=None,
         ev_tolerance_bb=None,
         actions=tuple(
-            dataclasses.replace(a, amount_bb=None, ev_loss_bb=None) for a in facts.actions
+            dataclasses.replace(a, amount_bb=None, ev_loss_bb=None)
+            for a in facts.actions
         ),
     )
     bb_only = dataclasses.replace(
@@ -379,17 +510,27 @@ def _fact_sets(facts: DecisionFacts) -> tuple[set[Decimal], set[Decimal]]:
     return dec(pct_only.numbers()), dec(bb_only.numbers())
 
 
-def _matches(number: Number, pct: set[Decimal], bb: set[Decimal]) -> bool:
+def _shown_equity(facts: DecisionFacts, pct: set[Decimal]) -> Decimal | None:
+    if facts.equity_pct is None:
+        return None
+    equity = Decimal(repr(facts.equity_pct))
+    return equity if equity in pct else None
+
+
+def _matches(
+    number: Number, pct: set[Decimal], bb: set[Decimal], equity: Decimal | None
+) -> bool:
     v = number.value
     if number.unit == "pct":
         return any(v == f for f in pct)
     if number.unit == "bb":
         return any(v == f for f in bb)
     if number.unit == "none":
-        if any(v == f for f in pct | bb):
-            return True
-        return 0 < v < 1 and any(v * 100 == f for f in pct)
-    return False  # pot_frac: no sizing fraction is ever a fact
+        # A number without a unit is ambiguous ("costs 0" would match Fold's
+        # 0% frequency), so it fails. One exception: a decimal strictly
+        # between 0 and 1 that is the equity as a fraction ("0.541").
+        return equity is not None and 0 < v < 1 and v * 100 == equity
+    return False  # pot_frac, ratio, word: never a fact
 
 
 # --------------------------------------------------------------------------
@@ -397,42 +538,113 @@ def _matches(number: Number, pct: set[Decimal], bb: set[Decimal]) -> bool:
 # --------------------------------------------------------------------------
 
 _NEGATIVE = re.compile(
-    r"\b(?:mistakes?|blunders?|inaccura\w*|misplay\w*|wrong|errors?"
+    r"\b(?:mistakes?|blunders?|inaccura\w*|misplay\w*|wrong(?!-)|errors?"
     r"|bad\s+(?:play|call|fold|bet|raise|check|choice|decision)s?)\b",
     re.I,
 )
-_ERROR_EXEMPT = re.compile(r"(?:margin\s+of|standard)\s+$", re.I)
+# "margin of error", "standard error", "a common mistake is to ...".
+_NEGATIVE_EXEMPT = re.compile(
+    r"(?:margin\s+of|standard|common|typical|classic|frequent)\s+$", re.I
+)
 _ACTION_NOUN = r"(?:play|call|fold|bet|raise|check|choice|decision|action|move)"
+_PRAISE = r"(?:correct|right|good|great|nice|fine|optimal|best|perfect|excellent|smart|solid|sound)"
+_FILLER = r"(?:(?:the|a|an|really|clearly|definitely|actually|also|still|perfectly|absolutely|totally|quite|very|just)\s+)"
 _POSITIVE = re.compile(
-    rf"\b(?:your|this)\s+{_ACTION_NOUN}\s+(?:is|was)\s+(?:correct|right|good|fine|optimal|the\s+best)\b"
-    r"|\byou\s+(?:played|did|got)\s+(?:(?:this|it|that)\s+)?(?:correctly|right|well)\b"
-    r"|\bwell\s+played\b",
+    rf"\b(?:your|this|that)\s+{_ACTION_NOUN}\s+(?:is|was|'s)\s+{_FILLER}{{0,2}}{_PRAISE}\b"
+    r"|\byou\s+(?:played|did|got)\s+(?:(?:this|it|that)\s+)?(?:correctly|right|well|fine)\b"
+    r"|\bwell\s+played\b"
+    rf"|\byou\s+(?:made|chose|picked|found)\s+(?:the|a|an)\s+{_FILLER}?{_PRAISE}\s+(?:{_ACTION_NOUN}|option)\b"
+    rf"|\b(?:this|that|it)\s+(?:is|was|'s)\s+(?:the|a|an)\s+{_FILLER}?{_PRAISE}\s+{_ACTION_NOUN}\b",
     re.I,
 )
+# Word forms of each action kind, used to find praise of the CHOSEN action
+# ("Good fold.", "Folding was correct here.") and counterfactuals about a
+# DIFFERENT action ("Folding would have been a mistake" on a chosen Call).
+_FORMS = {
+    "fold": r"fold(?:s|ing|ed)?",
+    "call": r"call(?:s|ing|ed)?",
+    "check": r"check(?:s|ing|ed)?",
+    "bet": r"bet(?:s|ting)?",
+    "raise": r"rais(?:e|es|ing|ed)",
+    "all_in": r"all[\s-]?in|shov(?:e|es|ing|ed)|jam(?:s|ming|med)?",
+}
+_DENIAL = r"(?:\bnot|\bnever|\bno|n't)\s+(?:(?:a|an|really|actually)\s+)?(?:{terms})\b"
 _NEGATORS = {"not", "no", "never", "nothing", "hardly"}
+_CLAUSE_END = re.compile(r"[.!?;:,]")
+_CONDITIONAL = re.compile(r"\b(?:would|could|might)\b|\w'd\b", re.I)
 
 
-def _negated(prefix: str) -> bool:
-    tokens = re.findall(r"[a-z']+", prefix.lower())[-3:]
+def _clause(prefix: str) -> str:
+    """The part of ``prefix`` after the last clause break."""
+    breaks = list(_CLAUSE_END.finditer(prefix))
+    return prefix[breaks[-1].end() :] if breaks else prefix
+
+
+def _negated(prefix: str, span: str = "") -> bool:
+    tokens = re.findall(r"[a-z']+", _clause(prefix).lower())[-3:]
+    tokens += re.findall(r"[a-z']+", span.lower())
     return any(t in _NEGATORS or t.endswith("n't") for t in tokens)
 
 
-def _contradictions(text: str, verdict: str) -> list[str]:
-    patterns = []
+def _chosen_patterns(kind: str | None) -> list[re.Pattern[str]]:
+    if kind not in _FORMS:
+        return []
+    forms = _FORMS[kind]
+    return [
+        re.compile(rf"\b{_PRAISE}\s+(?:{forms})\b", re.I),  # "Good fold."
+        re.compile(  # "Folding (here) was (the) correct (play)."
+            rf"\b(?:{forms})\b(?:\s+[\w']+){{0,2}}?\s+(?:is|was|'s|seems|looks)\s+"
+            rf"{_FILLER}{{0,2}}{_PRAISE}\b",
+            re.I,
+        ),
+    ]
+
+
+def _counterfactual(prefix: str, chosen_kind: str | None) -> bool:
+    """'Folding would have been a mistake' on a chosen Call: about another action."""
+    if chosen_kind not in _FORMS:
+        return False
+    clause = _clause(prefix)
+    others = "|".join(f for k, f in _FORMS.items() if k != chosen_kind)
+    return bool(
+        re.search(rf"\b(?:{others})\b", clause, re.I) and _CONDITIONAL.search(clause)
+    )
+
+
+def _contradictions(text: str, facts: DecisionFacts) -> list[str]:
+    verdict = facts.verdict
+    chosen = next((a for a in facts.actions if a.is_chosen), None)
+    kind = chosen.kind if chosen is not None else None
+    hits: list[re.Match[str]] = []
     if verdict in ("correct", "acceptable", "ungraded"):
-        patterns.append(_NEGATIVE)
-    if verdict in ("inaccuracy", "blunder", "ungraded"):
-        patterns.append(_POSITIVE)
-    hits: list[tuple[int, str]] = []
-    for pattern in patterns:
-        for m in pattern.finditer(text):
+        for m in _NEGATIVE.finditer(text):
             prefix = text[: m.start()]
-            if m.group().lower().startswith("error") and _ERROR_EXEMPT.search(prefix):
+            exemptable = m.group().lower().startswith(("error", "mistake"))
+            if (exemptable and _NEGATIVE_EXEMPT.search(prefix)) or _negated(prefix):
                 continue
-            if _negated(prefix):
+            if _counterfactual(prefix, kind):
                 continue
-            hits.append((m.start(), m.group()))
-    return [hit for _, hit in sorted(hits)]
+            hits.append(m)
+    if verdict in ("inaccuracy", "blunder", "ungraded"):
+        for pattern in [_POSITIVE, *_chosen_patterns(kind)]:
+            for m in pattern.finditer(text):
+                if not _negated(text[: m.start()], m.group()):
+                    hits.append(m)
+    if verdict in ("inaccuracy", "blunder"):
+        own = "blunders?" if verdict == "blunder" else r"inaccura\w*"
+        denial = re.compile(
+            _DENIAL.format(terms=rf"mistakes?|errors?|misplay\w*|wrong|{own}")
+            + r"|\bnothing\s+wrong\b",
+            re.I,
+        )
+        hits += list(denial.finditer(text))
+    # One report per span: "Your fold was correct" also contains the
+    # chosen-action match "fold was correct".
+    kept: list[re.Match[str]] = []
+    for m in sorted(hits, key=lambda m: (m.start(), -m.end())):
+        if not any(k.start() <= m.start() and m.end() <= k.end() for k in kept):
+            kept.append(m)
+    return [m.group() for m in kept]
 
 
 # --------------------------------------------------------------------------
@@ -442,14 +654,21 @@ def _contradictions(text: str, verdict: str) -> list[str]:
 _CHATML = re.compile(r"<\|im_(?:start|end)\|>")
 
 
-def check(text: str, facts: DecisionFacts, *, verdict_check: bool = True) -> GroundingResult:
+def check(
+    text: str, facts: DecisionFacts, *, verdict_check: bool = True
+) -> GroundingResult:
     """Is every number in ``text`` a stored fact, with no verdict contradiction?"""
     normal = _normalise(text)
     if not _CHATML.sub("", normal).strip():
         return GroundingResult(ok=False, unmatched=[], contradictions=[], empty=True)
     pct, bb = _fact_sets(facts)
-    unmatched = [n.raw for n in _extract(_mask(normal, facts)) if not _matches(n, pct, bb)]
-    contradictions = _contradictions(normal, facts.verdict) if verdict_check else []
+    equity = _shown_equity(facts, pct)
+    unmatched = [
+        n.raw
+        for n in _extract(_mask(normal, facts))
+        if not _matches(n, pct, bb, equity)
+    ]
+    contradictions = _contradictions(normal, facts) if verdict_check else []
     return GroundingResult(
         ok=not unmatched and not contradictions,
         unmatched=unmatched,
@@ -465,7 +684,9 @@ def clean(text: str, mode: Mode) -> str:
     _check_mode(mode)
     chat = _CHATML.search(text)
     if chat:
-        text = text[: chat.start()] if text[: chat.start()].strip() else text[chat.end() :]
+        text = (
+            text[: chat.start()] if text[: chat.start()].strip() else text[chat.end() :]
+        )
         text = _CHATML.split(text)[0]
     text = " ".join(text.split())
     sentences = [m.group() for m in _SENTENCE.finditer(text)]
@@ -520,7 +741,9 @@ def _first_sentence(facts: DecisionFacts, chosen: ActionFact | None) -> str:
         return f"{label} is graded {phrase}."
     if chosen.is_best:
         ties = sum(a.is_best for a in facts.actions) > 1
-        best = "one of the solver's best options" if ties else "the solver's best option"
+        best = (
+            "one of the solver's best options" if ties else "the solver's best option"
+        )
         if facts.verdict in ("correct", "acceptable"):
             return f"{label} was {best} here."
         return f"{label} was {best} here, but it is still graded {phrase}."
@@ -542,12 +765,18 @@ def _first_sentence(facts: DecisionFacts, chosen: ActionFact | None) -> str:
             if chosen.freq_pct is not None and facts.street != "preflop"
             else ""
         )
-        return f"{label} {cost} against the best option{also}, so it counts as acceptable."
+        return (
+            f"{label} {cost} against the best option{also}, so it counts as acceptable."
+        )
     if facts.verdict in ("inaccuracy", "blunder"):
         after = (
-            f", even after the solver's margin of error of {_g(tol)}bb" if tol is not None else ""
+            f", even after the solver's margin of error of {_g(tol)}bb"
+            if tol is not None
+            else ""
         )
-        return f"{label} {cost} against the best option{after}, so it is graded {phrase}."
+        return (
+            f"{label} {cost} against the best option{after}, so it is graded {phrase}."
+        )
     return f"{label} {cost} against the best option."
 
 
@@ -557,7 +786,9 @@ def _situation(facts: DecisionFacts) -> str | None:
     if pot is not None:
         clauses.append(f"the pot was {_g(pot)}bb")
     if to_call is not None:
-        clauses.append(f"you had {_g(to_call)}bb to call" if to_call else "nobody had bet")
+        clauses.append(
+            f"you had {_g(to_call)}bb to call" if to_call else "nobody had bet"
+        )
     if eq is not None:
         if to_call:  # "you had 1.8bb to call and 54% equity"
             clauses[-1] += f" and {_g(eq)}% equity"
