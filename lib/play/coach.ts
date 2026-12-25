@@ -193,7 +193,21 @@ export function createCoachClient(deps: CoachClientDeps = {}): CoachClient {
     }
   }
 
-  async function status(): Promise<boolean> {
+  // Overlapping status calls share one request: React StrictMode mounts
+  // effects twice in development, and two summaries on a page would too.
+  // Nothing is cached past settling, so a later call sees the engine change.
+  let statusInFlight: Promise<boolean> | null = null;
+
+  function status(): Promise<boolean> {
+    if (!statusInFlight) {
+      statusInFlight = fetchStatus().finally(() => {
+        statusInFlight = null;
+      });
+    }
+    return statusInFlight;
+  }
+
+  async function fetchStatus(): Promise<boolean> {
     const access = await token();
     if (!access) return false;
     const controller = new AbortController();

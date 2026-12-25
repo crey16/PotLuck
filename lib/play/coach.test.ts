@@ -357,3 +357,25 @@ test("row view: otherwise the row state decides", () => {
     assert.equal(coachRowView("available", row, SAVED), view);
   }
 });
+
+test("status: overlapping calls share one request (StrictMode runs effects twice)", async () => {
+  const gate = deferred<Response>();
+  const { fetch, calls } = fakeFetch(() => gate.promise);
+  const c = client(fetch);
+  const a = c.status();
+  const b = c.status();
+  await settle();
+  gate.resolve(json(200, { available: true }));
+  assert.deepEqual(await Promise.all([a, b]), [true, true]);
+  assert.equal(calls.length, 1);
+});
+
+test("status: a later call asks again, so the engine coming up is seen", async () => {
+  let available = false;
+  const { fetch, calls } = fakeFetch(() => json(200, { available }));
+  const c = client(fetch);
+  assert.equal(await c.status(), false);
+  available = true;
+  assert.equal(await c.status(), true);
+  assert.equal(calls.length, 2);
+});
