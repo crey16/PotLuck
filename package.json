@@ -22,7 +22,8 @@
     "localdb:up": "bash scripts/localdb/up.sh",
     "localdb:down": "bash scripts/localdb/down.sh",
     "localdb:reset": "bash scripts/localdb/reset.sh",
-    "test:localdb": "bash scripts/localdb/guard.test.sh && bash scripts/localdb/migrations.test.sh && node --test scripts/localdb/users.test.mjs"
+    "test:localdb": "bash scripts/localdb/guard.test.sh && bash scripts/localdb/migrations.test.sh && node --test scripts/localdb/users.test.mjs",
+    "test:coach-e2e": "node --test scripts/coach-e2e/lib.test.mjs && bash scripts/coach-e2e/run.test.sh"
   },
   "dependencies": {
     "@supabase/ssr": "^0.12.4",
@@ -39,6 +40,7 @@
     "concurrently": "^9",
     "eslint": "^9",
     "eslint-config-next": "16.2.12",
+    "playwright-core": "1.66.1",
     "tailwindcss": "^4",
     "tsx": "^4",
     "typescript": "^5"
