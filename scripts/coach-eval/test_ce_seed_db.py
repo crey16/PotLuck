@@ -165,3 +165,12 @@ def test_reset_refuses_a_remote_dsn():
     with pytest.raises(LocalOnlyError):
         seed_db.reset("postgresql://u:p@db.example.com/x", "11111111-2222-3333-4444-555555555555",
                       connect=lambda *a, **k: 1 / 0)
+
+
+def test_every_client_id_is_unique_across_the_61_and_fresh_cases():
+    plans = [seed_db.plan_case(c) for c in CASES]
+    hands = [p.client_hand_id for p in plans]
+    decisions = [d.client_decision_id for p in plans for d in p.decisions]
+    assert len(plans) == 60
+    assert len(set(hands)) == len(hands)
+    assert len(set(decisions)) == len(decisions)

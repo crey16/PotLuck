@@ -71,6 +71,15 @@ def _check_found(result, what: str) -> None:
                           "is deleting the eval user's play rows)")
 
 
+def select_split(cases: list[dict], split: str) -> list[dict]:
+    """``all``; ``61`` (#61's 30 cases, tune + holdout); or one split by name."""
+    if split == "all":
+        return cases
+    if split == "61":
+        return [c for c in cases if c["split"] in ("tune", "holdout")]
+    return [c for c in cases if c["split"] == split]
+
+
 def orders(cases: list[dict], seed: str) -> tuple[list[dict], list[dict]]:
     a, b = cases[:], cases[:]
     random.Random(f"{seed}:A").shuffle(a)
@@ -248,6 +257,8 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--date", default=date_cls.today().isoformat())
     parser.add_argument("--manage-engine", action="store_true",
                         help="start the engine here and restart it before every pass (cold prefix cache)")
+    parser.add_argument("--split", choices=("all", "61", "tune", "holdout", "fresh"), default="all",
+                        help="which cases to measure (#78 ships on 'fresh')")
     parser.add_argument("--limit", type=int, help="smoke check: only the first N cases")
     parser.add_argument("--results-dir", type=Path, default=report.RESULTS,
                         help="smoke checks should write to .local/, not results/")
@@ -289,10 +300,14 @@ def main(argv: list[str] | None = None) -> int:
         "quiet_window": args.quiet_window,
     }
     decisions = {k: v["decision_id"] for k, v in seeded["cases"].items()}
-    cases = json.loads(EVAL_SET.read_text("utf8"))["cases"]
+    cases = select_split(json.loads(EVAL_SET.read_text("utf8"))["cases"], args.split)
     if args.limit:
         cases = cases[: args.limit]
-        decisions = {c["case_id"]: decisions[c["case_id"]] for c in cases}
+    metadata["split"] = args.split
+    unseeded = [c["case_id"] for c in cases if c["case_id"] not in decisions]
+    if unseeded:
+        raise SystemExit(f"{len(unseeded)} cases are not seeded (e.g. {unseeded[0]}): run seed_db.py first")
+    decisions = {c["case_id"]: decisions[c["case_id"]] for c in cases}
     try:
         _run_main(args, cases, decisions, seeded, client, log_path, env, user_id, metadata, proc)
     finally:
