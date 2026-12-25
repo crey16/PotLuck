@@ -56,11 +56,14 @@ same flops took ~250s idle and 1,100–2,300s with `npm test` running.
 and saturates **~10 cores**. One solve per 16 GB machine. Parallelism comes
 from more machines/pods, never more threads per worker.
 
-> **Superseded by the #4 decision (2026-12-25).** A machine now runs as many
-> workers as its RAM allows, `max(1, floor((RAM - 8 GiB) / 11.2 GiB))`, and
-> each solve gets `cores / workers` threads through `RAYON_NUM_THREADS`
-> (3 × 4 on the 48 GiB Mac). More machines still add capacity on top. See
-> [`PARALLELISM.md`](PARALLELISM.md).
+> **Revisited by #4 (2026-12-25), and the measurement kept the default.**
+> `work --workers auto` can run as many workers as RAM allows,
+> `max(1, floor((RAM - 8 GiB) / 11.2 GiB))`, each with `cores / workers`
+> threads through `RAYON_NUM_THREADS` (3 × 4 on the 48 GiB Mac). Measured,
+> that was 6–12% *slower* than one solve with every core, so the default
+> stays one worker per machine using all its cores. More machines still add
+> capacity. See [`PARALLELISM.md`](PARALLELISM.md) and
+> [`solver/PROFILING.md`](../../solver/PROFILING.md) §8.
 
 ---
 

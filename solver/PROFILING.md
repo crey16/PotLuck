@@ -331,7 +331,8 @@ Reproduce the table with
 
 > **Where level B landed (2026-12-25):** in the #3 job-queue workers, not in
 > `solver/src`. `work --workers auto` runs RAM-capped workers, each solve with
-> `RAYON_NUM_THREADS = cores / workers`; see
+> `RAYON_NUM_THREADS = cores / workers`. Measured in §8, that was *slower*
+> than one 12-thread solve on workload A, so the default is now 1 worker; see
 > [`infra/jobqueue/PARALLELISM.md`](../infra/jobqueue/PARALLELISM.md).
 > Correctness: `benches/queue-equivalence.sh` (byte-identical to solo solves).
 > Throughput: `python -m infra.jobqueue.benchmark` (workload A, and B with
@@ -400,18 +401,160 @@ published pack.
 
 ---
 
-## 8. Throughput through the queue
+## 8. Cross-flop parallelism results (2026-12-25)
 
-**Not measured yet.** The harness (`python -m infra.jobqueue.benchmark`) and
-the correctness check (`benches/queue-equivalence.sh`) are in place. The
-measurement waits for a scheduled quiet window: AC power, no other batches,
-load average below 2. When it runs, this section reports, from committed
-`benches/results/queue-*.json` files only:
+**Short version: on this machine and workload, running several solves at
+once was slower than one solve with all 12 threads.** Two solves at once
+added about 6% to the batch time, three added 8%, four added 12%. So `work`
+now defaults to **1 worker using every core**. `--workers auto` is still
+there as the RAM-derived *maximum*, for workloads where it might help.
 
-- flops/hour and makespan per arm (1×12, 2×6, 3×4, 4×3), as mean ± stddev;
-- the measured peak RSS per production solve (workload B), which replaces
-  the unverified 11.2 GB;
-- any swap, and any arm marked CONTAMINATED.
+Source: [`benches/results/queue-20261225T073546Z.json`](benches/results/queue-20261225T073546Z.json),
+the unmodified file the benchmark wrote. Every number below comes from it.
+To re-print the table:
+`python -m infra.jobqueue.benchmark --summarize solver/benches/results/queue-20261225T073546Z.json`.
 
-`queue-equivalence.sh` at 2×6 passed when the harness was built: 4 of 4 flops
-byte-identical to solo solves, and Qc9c4d bitwise identical to the baseline.
+### 8a. Method
+
+- **Workload A:** the `bench-3bp` fixture × the 8 flops in
+  `fixtures/queue-bench-flops.txt`, through the real queue (local Postgres in
+  Docker, real worker processes, real `root-ev`). `--solve-gb 1`.
+- **Arms** (workers × `RAYON_NUM_THREADS`, 12 cores): 1×12, 2×6, 3×4, 4×3.
+  3 repetitions, with the arm order rotated each repetition.
+- **Machine:** Mac16,8 (M4 Pro, 8 performance + 4 efficiency cores, 48 GiB),
+  macOS 15.6.1, on AC power, `caffeinate -i` for the whole run. Binary
+  sha256 `042d6211…e0`, `solver@0ad59ffcfa7b3870`, repo at `34597f7`.
+- **Makespan** = wall time from starting `work` to the queue draining. All 12
+  runs exited 0 with 8/8 flops solved.
+
+### 8b. Results
+
+| arm | makespan, 3 runs (s) | **median makespan** | flops/hour (median) | vs 1×12 | peak RSS/solve | swapouts |
+|---|---|---:|---:|---:|---:|---:|
+| **1×12** | 96.5, 94.1, *264.5* | **96.5 s** | **298.4** | — | 0.63 GiB | 0 |
+| 2×6 | 101.3, 102.3, *204.9* | 102.3 s | 281.5 | 6.0% slower | 0.63 GiB | 0 |
+| 3×4 | 104.6, 104.2, 104.2 | 104.2 s | 276.3 | 8.0% slower | 0.63 GiB | 0 |
+| 4×3 | 106.7, 109.1, 108.4 | 108.4 s | 265.8 | 12.3% slower | 0.63 GiB | 0 |
+
+*Italics* = outlier (§8c). The medians are over all 3 runs, which ignores a
+single outlier without having to pick it out by hand. Dropping the two
+outliers and averaging the other runs gives the same ranking: 1×12 95.3 s,
+2×6 101.8 s, 3×4 104.3 s, 4×3 108.1 s. Outside the outliers the spread
+within an arm is 0.4–2.5 s, much smaller than the 6–13 s gaps between arms,
+so the ranking is a real result and not noise.
+
+### 8c. Caveat: every arm was marked CONTAMINATED
+
+Before each arm, the harness waits up to 15 minutes for the 1-minute load
+average to fall below 2.0. It never did. This Mac idles at a load of about
+3–5 (the Docker VM, the IDE and desktop apps). So all 12 runs carry the
+CONTAMINATED flag (load at the start of the arm: 2.7–5.0). The summary table
+the harness printed at the time showed "-" for every arm, because it only
+averaged clean runs.
+
+Why the comparison still holds: every arm ran under the same background
+load, interleaved over the same hours in rotated order. The background load
+slows all arms. It doesn't favour one. The absolute times would be somewhat
+lower on a truly idle machine. The *ordering* is what this section relies on.
+
+**The two outliers:** 1×12 in repetition 3 (264.5 s) and 2×6 in repetition 3
+(204.9 s). These were the last two runs. While they ran, the load average
+was 115 and 93 on average (peaks 183 and 145), against 11–20 for every other
+run. In other words, something else heavy was running on the machine. The
+log doesn't record what. The wall-clock gap before the last run (about
+6.5 hours, for a wait capped at 15 minutes) also shows the Mac slept in
+between. `caffeinate -i` stops idle sleep, not a closed lid or a manual
+sleep. Both outliers are shown in the table. The medians and the
+outliers-dropped means are robust to them, and the ranking doesn't change
+either way.
+
+Fixes in this PR so a future run on this Mac can be clean: `--max-load`
+(§8g), and the summary now always prints an all-runs median beside the
+clean-only mean ± sd.
+
+### 8d. Why concurrency lost here
+
+The per-flop solve times in the results file split the loss into two parts:
+
+1. **Concurrent solves gave back most of their per-thread efficiency gain.**
+   Run alone, the solver uses its threads more efficiently at 4 threads than
+   at 12 (§4a: 99% against about 63%). If that held under concurrency, three
+   4-thread solves would need about a third less total CPU time than one
+   12-thread solve. They didn't. Total solve-seconds × threads per batch:
+
+   | arm | CPU-seconds per batch (median) | vs 1×12 |
+   |---|---:|---:|
+   | 1×12 | ~1140 | — |
+   | 2×6 | 1088 | −4.6% |
+   | 3×4 | 1092 | −4.2% |
+   | 4×3 | 1061 | −6.9% |
+
+   Only 4–7% was saved. Solves running side by side slow each other down.
+   They share the memory system and caches, and some threads land on the 4
+   efficiency cores. This run doesn't separate those causes. It only shows
+   their combined effect.
+2. **The tail.** Eight flops of uneven size, split across 2–4 workers, don't
+   finish together. The last solves run while other workers sit idle, and an
+   idle worker can't hand its cores to a running solve. Makespan minus
+   (total solve time ÷ workers) is 0.3 s for 1×12, about 11 s for 2×6, 13 s
+   for 3×4 and 20 s for 4×3.
+
+The tail (11–20 s) is bigger than the CPU saved (roughly 4–7 s of makespan),
+so every concurrent arm lost.
+
+**What this does not settle.** On a long batch (the 100-flop production
+run), the tail is paid once and spread over many more flops. The small CPU
+saving could then add up to a small win, at most around 5%. That is a
+hypothesis. Nobody has measured it. Workload B (`--production`: a real 100%
+range subgame at about 11 GiB per solve) hasn't been run either. It would
+also test whether bigger trees, whose solves scale less well across 12
+threads, change the answer. Until one of those runs says otherwise, the
+measured answer is 1 × all cores.
+
+### 8e. Equivalence (correctness)
+
+`queue-equivalence.sh` was run at `WORKERS=3 THREADS=4` and at
+`WORKERS=4 THREADS=3`. Both times, all 4 flops (Qc9c4d, AcQcTd, AcQd5h,
+Ac9c8d) came out **BYTE-IDENTICAL** to solo solves. Qc9c4d was **BITWISE
+IDENTICAL** to the committed baseline (129 + 195 hands), and the script
+printed `queue-equivalence: OK`. Along with the 2×6 pass when the harness
+was built, every arm benchmarked here gives exactly the same output. Thread
+count and concurrency change speed only, never results.
+
+The first attempt at those two runs exited 2 before solving anything. The
+system `python3` has no `psycopg`, and the script needs a Python that does.
+Running it with `PYTHON=.venv/bin/python` fixed that. The script's error
+message now says this.
+
+### 8f. Recommendation (what changed)
+
+- **`work` defaults to 1 worker, `RAYON_NUM_THREADS` = all cores.** That is
+  the fastest arm measured. It is also the safest with production-size
+  solves (about 11 GiB each): one solve can't push the machine into swap,
+  while three at once would use about 34 GiB of 48.
+- **`--workers auto` stays, as the RAM-derived maximum**
+  (`floor((RAM − reserve) / per-solve size)`). Use it only on a workload where
+  concurrency has been measured to help, for example if larger trees stop
+  scaling inside one solve. `--workers N` still errors above that maximum.
+- **More machines still add throughput linearly.** Each machine runs its own
+  1×all-cores worker against the same queue. That is the #3 scaling rule,
+  and nothing here changes it.
+- Peak RSS for the fixture was 0.63 GiB per solve, with 0 swapouts in every
+  arm. The production per-solve figure (11.2 GiB, §6) is still unverified,
+  pending workload B.
+
+### 8g. Running it again cleanly on this Mac
+
+```sh
+caffeinate -i .venv/bin/python -m infra.jobqueue.benchmark --max-load 6
+```
+
+`--max-load` (alias of the old `--load-threshold`; default **2.0**) sets the
+load average to wait for before each arm. The default stays an **absolute
+2.0** rather than "relative to the load at start". A baseline taken at the
+start would quietly accept whatever was already running, such as another
+batch, and call it clean. Raising it is an explicit choice, recorded in the
+results file's `gates.load_threshold`. On this Mac, 6 is about 1–3 above
+idle and still catches a second heavy job, like the load of 93–183 that hit
+the outliers. Keep the lid open: `caffeinate -i` doesn't stop lid-close
+sleep.

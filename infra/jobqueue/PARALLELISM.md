@@ -6,6 +6,15 @@ write code.
 
 > The solving engine is `b-inary/postflop-solver` (AGPL-3.0), used unmodified as a git dependency. Everything else here, including the `solver/src` glue, the job queue, this parallelism, the benchmarks and these documents, was written by AI coding agents and reviewed through CI. None of it was hand-written by the repo owner.
 
+> **Update 2026-12-25: measured, and the default changed.** On the 12-core
+> Mac, several solves at once turned out *slower* than one solve with all 12
+> threads: 6% slower at 2×6, 8% at 3×4 and 12% at 4×3 (workload A,
+> [`solver/PROFILING.md` §8](../../solver/PROFILING.md)). So `work` now
+> **defaults to 1 worker using every core**. `--workers auto` is kept as the
+> RAM-derived *maximum*, for workloads where concurrency is measured to
+> help. Sections 1–2 below describe the design as built and the hypothesis
+> it was built to test. §5 has the outcome.
+
 ---
 
 ## 1. What was built
@@ -14,25 +23,35 @@ write code.
 A worker solves one flop at a time, and the solver used every core for that
 one flop.
 
-**Now:** `work` works out how many solves the machine can hold in memory and
-starts that many workers. It also tells each solve how many cores to use, so
-the workers share the machine instead of fighting over it.
+**As built in #64:** `work` worked out how many solves the machine could hold in
+memory and started that many workers. It also told each solve how many cores
+to use, so the workers would share the machine instead of fighting over it.
 
-The rule, in one line:
+**Since the measurement (2026-12-25):** that RAM-derived count is what
+`--workers auto` gives you. Plain `work` starts **1 worker with every core**,
+because that measured fastest (§5).
+
+The `--workers auto` rule, in one line:
 
 ```
 workers = max(1, floor((RAM - 8 GiB reserve) / 11.2 GiB per solve))
 threads per solve = cores / workers
 ```
 
-| machine | workers × threads |
+| machine | `--workers auto` gives |
 |---|---|
-| the owner's 48 GiB, 12-core Mac | **3 × 4** |
+| the owner's 48 GiB, 12-core Mac | **3 × 4** (default `work`: 1 × 12) |
 | a 16 GiB laptop | 1 × 12 (same as before) |
 | an 8 GiB machine | 1, with a warning that it will swap |
 | RAM can't be read | 1 |
 
-Before starting, `work` prints its decision as one line:
+Before starting, `work` prints its decision as one line. The default:
+
+```
+concurrency: 1 workers x 12 threads; RAM would allow up to 3 ((RAM 48.0 GiB - reserve 8.0 GiB) / 11.2 GiB per solve, --workers auto); 12 cores
+```
+
+With `--workers auto`:
 
 ```
 concurrency: 3 workers x 4 threads (RAM 48.0 GiB - reserve 8.0 GiB) / 11.2 GiB per solve; 12 cores
@@ -49,7 +68,7 @@ Files:
 | `resources.py` | reads RAM and cores; `plan_concurrency` makes the decision above |
 | `solver.py` | hands each solve its thread count; records peak memory |
 | `worker.py` | writes threads, peak memory and solve time into each output's meta file |
-| `cli.py` | `work --workers auto` (the new default) and the knobs below |
+| `cli.py` | `work` (default 1 worker × all cores), `--workers auto` (the RAM maximum) and the knobs below |
 | `benchmark.py` | the throughput benchmark (§5) |
 | `solver/benches/queue-equivalence.sh` | the correctness check (§4) |
 
@@ -127,9 +146,11 @@ byte differs, state is leaking between solves and the check fails. It takes
 1–3 minutes and needs Docker, or a `JOBQUEUE_DSN`. Machine load doesn't
 affect the result.
 
-It passed at 2 × 6 when this was built: all four flops were byte-identical,
-and the result matched the baseline bit for bit. The 3 × 4 and 4 × 3 runs
-happen in the measurement window (§5).
+It passed at 2 × 6 when this was built, and at 3 × 4 and 4 × 3 on 2026-12-25.
+Every time, all four flops were byte-identical and the result matched the
+baseline bit for bit (PROFILING.md §8e). The script needs a Python with
+`psycopg`: it uses `PYTHON`, then the repo's `.venv`, then `python3`. If it
+says "cannot import psycopg", run it with `PYTHON=.venv/bin/python`.
 
 ---
 
@@ -161,11 +182,23 @@ The harness:
 Results go to `solver/benches/results/` as JSON. **Numbers are quoted only
 from committed result files**, in PROFILING.md §8.
 
-As of this PR, **no throughput numbers exist yet.** The measurement needs a
-quiet window (AC power, no other batches running), which the orchestrator
-schedules. If production peak memory turns out higher than 11.2 GiB, or the
-3-worker arm swaps, raise the default `--reserve-gb` or `--solve-gb` in a
-follow-up, so the 48 GiB Mac's default becomes 2 workers.
+**Outcome (2026-12-25, workload A, full write-up in PROFILING.md §8):**
+
+| arm | median makespan | flops/hour | vs 1×12 |
+|---|---:|---:|---:|
+| **1×12** | **96.5 s** | **298.4** | — |
+| 2×6 | 102.3 s | 281.5 | 6.0% slower |
+| 3×4 | 104.2 s | 276.3 | 8.0% slower |
+| 4×3 | 108.4 s | 265.8 | 12.3% slower |
+
+The hypothesis in §2 was wrong for this workload. Concurrent solves slowed
+each other down enough to give back most of the per-thread efficiency they
+were meant to gain. On top of that, the uneven tail of 8 flops left workers
+idle near the end. Every arm was flagged CONTAMINATED, because this Mac
+idles above the 2.0 load gate. All arms ran under the same conditions, so
+the ranking stands. Re-run with `--max-load 6` for a clean run on this Mac.
+Workload B (production size) has **not** been run. It, or a longer batch,
+is what could still show concurrency winning on large trees.
 
 ---
 
@@ -176,7 +209,7 @@ variable, then the detected or default value. Sizes are in GiB (2^30 bytes).
 
 | flag | env | default | what it's for |
 |---|---|---|---|
-| `--workers auto\|N` | — | `auto` | `auto` = as many as RAM allows. A number above that is an **error** (exit 2, nothing starts), not a warning. |
+| `--workers N\|auto` | — | `1` | `1` = one solve with every core (measured fastest, PROFILING.md §8). `auto` = as many as RAM allows (the maximum). A number above that maximum is an **error** (exit 2, nothing starts), not a warning. |
 | `--threads-per-worker N` | `JOBQUEUE_THREADS_PER_WORKER` | cores ÷ workers | solver threads per solve (`RAYON_NUM_THREADS`) |
 | `--solve-gb G` | `JOBQUEUE_SOLVE_GB` | 11.2 | peak memory of one solve. Lower it for small test subgames (the fixture is ~0.4). |
 | `--reserve-gb G` | `JOBQUEUE_RESERVE_GB` | 8 | memory left for everything else |
