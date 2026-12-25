@@ -5,12 +5,15 @@ before it gets slow or starts failing. It was **built with AI coding
 agents**, like the rest of this repo; nobody hand-wrote it. `README.md` is the
 reference (every knob and file); this file explains the ideas.
 
-> **Status: no headline number yet.** The harness, the local-cluster wiring
-> and the guards are built and tested, but the measured run has **not** been
-> done: the session that built this ran on a laptop that was on battery,
-> fell to 10%, and kept entering system sleep, which would have torn every
-> measurement. The cluster was torn down instead. `results/runs/` is empty
-> on purpose. Nothing below is a measurement.
+> **Status (2026-12-25): no headline number yet.** The harness, the
+> local-cluster wiring and the guards are built and tested (30 unit tests),
+> and a **1-VU dry run** of `health`, `drill` and `play` passed end to end on
+> the local k3d cluster: auth probe, play's pack check, 0 failed requests,
+> 100% checks, the HPA log, the Prometheus export and the report all worked.
+> A dry run is a smoke test, not a measurement. The measured run
+> (`loadtest/measure.sh`, ~55 min) waits for a quiet window on AC power; an
+> earlier attempt died of battery drain and sleep. `results/runs/` holds no
+> run yet.
 
 ## What each scenario simulates, and why
 
@@ -50,7 +53,9 @@ concurrency level (`c10`, `c25`, …):
 **The headline** is the highest step that still passes: "X concurrent users
 at Y ms p95, Z% errors", with the conditions next to it (machine, replica
 range, think time, scenario). Next to each step, record the HPA's replica
-count and CPU (Grafana's Kubernetes row from #20, or `kubectl get hpa -w`).
+count. `measure.sh` does this for you: `hpa-log.sh` records the HPA every
+5s into `hpa.tsv`, and the report adds a **Replicas (min→max)** column — the
+lowest and highest replica count seen inside each level's time window.
 
 ## What limits the number on a laptop
 
@@ -71,7 +76,11 @@ A laptop cluster measures the laptop, not a production deployment:
   cluster's Ingress on `localhost:8088`.
 - **Power management.** A laptop on battery throttles and sleeps. Run on AC
   power, with sleep disabled, or the run is invalid (this is what stopped
-  the first attempt).
+  the first attempt). `measure.sh` refuses battery for a measured run and
+  holds `caffeinate` for exactly as long as it runs.
+- **The HPA scales on CPU only**, but the api mostly waits on the database.
+  Expect it to reach 4 pods early, then latency to rise while replicas stay
+  flat at 4. That plateau is the expected result, not a bug.
 
 None of these numbers may be scaled up and quoted as production capacity.
 
@@ -124,43 +133,97 @@ identity provider is a stand-in. No API code changed.
 `load_solve` caches only 6 solve files per process. The plan was to run
 `play` twice — fixture over 6 flops (`node fixtures/build-play-fixture.mjs`)
 vs all 25 (`--flops 25`) — and compare decision p95, as evidence for #45.
-**Not measured in this session**, for the reason at the top.
+**Not measured yet.** It is an optional, clearly labelled extra after the #21 run, not part of it.
+
+## Pieces added for the measured run, and why
+
+- **`hpa-log.sh`** writes one timestamped row every 5s: replicas (current
+  and desired), the HPA's own CPU reading, and ready api pods. `kubectl get
+  hpa -w` prints no times, so its output can't be lined up with the levels
+  afterwards. A missing value or a failed `kubectl` call writes `NA` and the
+  log keeps going, so one hiccup doesn't lose the record of a 15-minute run.
+- **`results/prom-export.mjs`** saves the run's Prometheus data to
+  `prometheus.json` and draws `replicas.svg` (replicas over time, each level
+  shaded). Prometheus keeps its data on an emptyDir, so deleting the cluster
+  deletes the evidence; this must run **before** teardown. It only talks to
+  `localhost`/`127.0.0.1` (the port-forward). It skips per-pod container CPU
+  because #20 has no cAdvisor scrape job, so that metric doesn't exist; the
+  HPA's CPU column in `hpa.tsv` is the CPU record instead.
+- **The replicas column** in the report puts "HPA scaling visible during the
+  run" (an acceptance criterion) into the results table itself, instead of
+  asking a reader to line up a log against a plot.
+- **`measure.sh`** turns the runbook's step 5 into one command, so the
+  measured window is reproducible and nobody improvises at 1am. It refuses a
+  non-local cluster, an api not wired to the throwaway Postgres and stand-in
+  issuer, and battery power (for a measured run). It re-mints tokens at the
+  start (they last 3h), waits for the HPA to drop back to 1 replica before
+  each scenario so the scale-out is visible, and writes `environment.md`.
+- **RPS slightly over-counts**, and the report says so. k6 lets in-flight
+  requests finish for up to 10s after a level ends (`gracefulStop`), and
+  those count in that level. Over a 180s step that is at most ~6%. It's
+  stated in a footnote rather than silently "corrected", because the
+  correction would need per-request timestamps the summary doesn't have.
+- **The 5xx ratio query** has `or vector(0)` on the error side. Without it, a
+  run with no errors records "no data" instead of 0%.
+- **A real bug found by the dry run:** the stand-in issuer's image was a bare
+  `potluck-api`, which the base overlay's image rewrite doesn't reach, so it
+  resolved to `:latest` (never imported) and sat in `ImagePullBackOff`.
+  `k8s/kustomization.yaml` now pins it to `:k8s-local`, and `issuer.yaml`
+  sets `imagePullPolicy: IfNotPresent` explicitly.
 
 ## How to re-run (laptop, on AC power)
 
+Run from the repo root. Steps 0–3 build the cluster; step 4 is one command.
+
 ```sh
-# 0. Build and load the api image (see deploy/k8s/EXPLAINER.md for why --platform)
+# 0. Image + cluster. NEVER reuse potluck-api:local (compose builds may embed real values).
 docker build -f docker/api.Dockerfile -t potluck-api:k8s-local .
 k3d cluster create potluck --image rancher/k3s:v1.35.5-k3s1 -p "8088:80@loadbalancer" --wait
-docker save --platform linux/arm64 potluck-api:k8s-local -o /tmp/api.tar
-k3d image import /tmp/api.tar -c potluck
+kubectl config current-context    # must print k3d-potluck
+docker save --platform linux/arm64 potluck-api:k8s-local -o "$TMPDIR/api.tar"
+k3d image import "$TMPDIR/api.tar" -c potluck
 
-# 1. The app, load-test variant (issuer + SUPABASE_URL, no web tier)
+# 1. The app, load-test variant (api + throwaway postgres + stand-in issuer, no web)
 deploy/k8s/overlays/local/create-secrets.sh
 kubectl -n potluck create configmap loadtest-jwks --from-literal=jwks.json='{"keys":[]}'
 kubectl apply -k loadtest/k8s
-kubectl -n potluck rollout status deploy/api
+kubectl -n potluck rollout status deploy/api deploy/postgres deploy/loadtest-issuer
+curl -s 'localhost:8088/api/health?db=1'          # {"status":"ok","db":"ok"}
 
-# 2. Observability (#20)
+# 2. Observability (#20). measure.sh opens the Prometheus port-forward itself.
 deploy/observability/k8s/create-secrets.sh && kubectl apply -k deploy/observability
-kubectl -n potluck port-forward svc/grafana 13001:3000 &   # rate window → 1m
+kubectl -n potluck rollout status deploy/prometheus deploy/grafana
+kubectl -n potluck port-forward svc/grafana 13001:3000 >/dev/null &   # optional, to watch
 
-# 3. Schema + synthetic accounts + tokens (throwaway DB only)
-loadtest/k8s/seed.sh
-node loadtest/tokens/mint-local.mjs --count 200
+# 3. Schema + seed content in the throwaway DB
+loadtest/k8s/seed.sh                              # expect solve_packs=…:sha256:86901beb…
 
-# 4. Ramp until a threshold breaks (k6 exits 99 when one does — expected)
-BASE_URL=http://localhost:8088 LEVELS=5,10,20,40,80 STEP_S=180 GAP_S=30 \
-  LABEL="laptop k3d, api HPA 1-4" loadtest/run.sh health
-BASE_URL=http://localhost:8088 TOKENS_FILE=$PWD/loadtest/tokens/tokens.json \
-  LEVELS=10,25,50,100,200 STEP_S=180 GAP_S=30 LABEL="laptop k3d, api HPA 1-4" \
-  loadtest/run.sh drill          # then play, dashboard
-kubectl -n potluck get hpa -w    # in another terminal: replicas over time
+# 4. Smoke, then the measured window
+loadtest/measure.sh --dry     # ~2 min, 1 VU → loadtest/results/scratch/dry-*
+loadtest/measure.sh           # ~55 min: health, drill, play at 10/25/50/100 VUs × 180s
+                              # → loadtest/results/runs/<stamp>-{health,drill,play}/ + <stamp>-environment.md
 
-# 5. Tear down
+# 5. Tear down — only after step 4's prometheus.json files exist
 k3d cluster delete potluck && docker image rm potluck-api:k8s-local
 ```
 
-Add higher levels until a step fails; the headline is the last step that
-passes. Commit `results/runs/<stamp>-<scenario>/` with the machine's CPU/RAM,
-Docker's VM size and power state in `LABEL`.
+**Why these levels.** 10 VUs with 1s think time is ~10 drill requests a
+second, enough to push one pod past the HPA's 70m CPU target, so scale-out
+should show in the first level. 25 and 50 bracket the expected knee (4 pods ×
+2 DB connections = 8 transactions at once). 100 is there to break a threshold
+so the knee is measured, not guessed. Past ~200, k6, Docker's port forwarding
+and the cluster share one laptop and the numbers measure the laptop.
+
+**Why 3 minutes per level.** The HPA checks every ~15s, adds at most 2 pods
+per 30s, and a pod takes 15–30s to become ready; a 60s level ends before
+scale-out shows. The 30s gaps separate the levels in Grafana.
+
+`k6` exits 99 when a threshold breaks, which is expected past the knee;
+`measure.sh` treats it as success and anything else as a failure.
+
+Commit `results/runs/` with `results/README.md` holding the headline ("X
+concurrent users at Y ms p95, Z% errors (drill, THINK_S=1)"), one table per
+scenario, the plots, the environment block and these caveats: a laptop is not
+the cloud; the database was a throwaway Postgres, not Supabase's pooler; auth
+used a stand-in issuer; the HPA scales on CPU only; `THINK_S=1`; requests went
+through Docker's port forwarding and Traefik; one window, no repeats.

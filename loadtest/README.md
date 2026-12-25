@@ -3,7 +3,9 @@
 k6 scenarios that step the FastAPI tier through increasing concurrency, plus a
 script that turns the result into a table and a p50/p95/p99 plot. The goal is
 the headline "**X concurrent users at Y ms p95**" — measured on the Kubernetes
-deployment (#7) backed by its **own** Supabase project.
+deployment (#7) in a **local k3d cluster**, against its throwaway in-cluster
+Postgres and a stand-in token issuer. No Supabase project is involved; a
+separate test project (`tokens/provision.mjs`) is only for a cloud run.
 
 > **Production is never a target.** Not `potluck-poker.vercel.app`, not the
 > old `hcwk-wizard` URL, not the free-tier Supabase project behind them — not
@@ -11,8 +13,10 @@ deployment (#7) backed by its **own** Supabase project.
 > smallest connection limits and holds real users' data. The scripts refuse the
 > production hosts with no override (see [Guards](#guards)).
 
-**Status:** harness only. No headline numbers exist yet; `results/runs/` is
-empty on purpose. See [Before real numbers](#before-real-numbers).
+**Status (2026-12-25):** harness built and tested; the 1-VU dry run of
+`health`, `drill` and `play` passed on the local k3d cluster. The measured run
+(`loadtest/measure.sh`, ~55 min) has not happened yet, so no headline number
+exists and `results/runs/` holds no run. See [Before real numbers](#before-real-numbers).
 
 ## Layout
 
@@ -29,8 +33,14 @@ empty on purpose. See [Before real numbers](#before-real-numbers).
 | `tokens/provision.mjs` | Creates test accounts / mints access tokens on a **test** Supabase project |
 | `tokens/mint-local.mjs` | Local k3d only: stand-in issuer key, synthetic accounts in the throwaway DB, tokens |
 | `k8s/` | Local k3d only: load-test variant of `deploy/k8s/overlays/local` (stand-in JWKS issuer, no web tier) and `seed.sh` (schema + seed content into the throwaway Postgres) |
-| `results/report.mjs` | `--summary-export` JSON → markdown table + SVG plot |
+| `results/report.mjs` | `--summary-export` JSON → markdown table + SVG plot (+ a replicas column when `hpa.tsv`/`prometheus.json` sit next to it) |
+| `results/prom-export.mjs` | Saves the run window's Prometheus series (`prometheus.json`, `replicas.svg`) before teardown — localhost Prometheus only |
+| `results/windows.mjs` | Level-window math and replica bucketing shared by the two above |
+| `hpa-log.sh` | Timestamped TSV of the api HPA every 5s (`kubectl get hpa -w` has no timestamps) |
 | `run.sh` | Runs a scenario, writes summary + metadata, renders the report |
+| `measure.sh` | Local k3d: the whole measured window (or `--dry`) as one command |
+
+Tests: `node --test loadtest/lib/guard.test.mjs loadtest/results/*.test.mjs loadtest/hpa-log.test.mjs`.
 
 No npm dependencies. You need [k6](https://grafana.com/docs/k6/latest/set-up/install-k6/)
 (`brew install k6`, or the `grafana/k6` Docker image) and Node ≥ 18.
@@ -148,8 +158,13 @@ it to check the harness, never for the headline.
 
 No Supabase at all: `k8s/` points the api at a stand-in JWKS issuer and
 `tokens/mint-local.mjs` signs tokens it will verify; `k8s/seed.sh` builds the
-schema in the throwaway in-cluster Postgres. Full run order in
-`EXPLAINER.md` ("How to re-run").
+schema in the throwaway in-cluster Postgres. Once the cluster is up and seeded
+(`EXPLAINER.md`, "How to re-run", steps 0–3), one command does the rest:
+
+```sh
+loadtest/measure.sh --dry    # 1-VU smoke test → results/scratch/dry-*   (~2 min)
+loadtest/measure.sh          # 10/25/50/100 VUs → results/runs/<stamp>-* (~55 min, AC power only)
+```
 
 ### Against a cloud cluster (#7)
 
@@ -179,6 +194,10 @@ The API verifies a real Supabase access token against
 `${SUPABASE_URL}/auth/v1/.well-known/jwks.json` (`api/deps.py`). There is no
 test bypass and there must not be one. So the load test needs real accounts on
 a **separate Supabase project** — the one the cluster's api is configured with.
+
+*This section is for compose or a cloud cluster.* On the local k3d cluster,
+`tokens/mint-local.mjs` plays the issuer instead (see `EXPLAINER.md`, "Login on
+a cluster with no Supabase") and `measure.sh` runs it for you.
 
 1. **Create a test project** (Supabase dashboard). Apply `supabase/migrations/`
    in order (0004/0007 insert the `play_solve_packs` row; `POST
@@ -244,7 +263,7 @@ compare — a gap is time outside the app. The report prints the run window
 ```promql
 histogram_quantile(0.95, sum by (le) (rate(potluck_http_request_duration_seconds_bucket{route!="/api/metrics"}[1m])))
 histogram_quantile(0.95, sum by (le, route) (rate(potluck_http_request_duration_seconds_bucket{route!="/api/metrics"}[1m])))
-sum(rate(potluck_http_requests_total{status_class="5xx"}[1m])) / sum(rate(potluck_http_requests_total[1m]))
+(sum(rate(potluck_http_requests_total{status_class="5xx"}[1m])) or vector(0)) / sum(rate(potluck_http_requests_total[1m]))
 sum by (pod) (potluck_http_requests_in_progress)          # queueing on the pool shows here before CPU moves
 kube_horizontalpodautoscaler_status_current_replicas{horizontalpodautoscaler="api"}
 ```
@@ -255,17 +274,24 @@ tokens, a stale play fixture), not the service.
 
 ## Before real numbers
 
-1. **#5 merged** (images) and **#7 built** (cluster, Ingress, HPA policy,
-   resource requests) — the issue's target is the k8s deployment.
-2. **A separate Supabase project** wired to the cluster's api, migrated and
-   seeded (above). Note its compute size: the pooler's client and backend
-   limits are part of the result.
-3. **≥ peak-VU test accounts** provisioned; tokens minted just before the run.
-4. **#10's metrics scraped** (and ideally #20's dashboard) so the HPA and the
-   server-side histogram are visible during the run.
-5. Then: run drill and play (and health as the floor) with ≥3 levels, commit
-   `results/runs/<stamp>-<scenario>/` with a `LABEL` naming the cluster shape,
-   replica range and project compute size, and only then write the headline.
+On the local k3d cluster (the target for #21):
+
+1. **On AC power, in a quiet window.** `measure.sh` refuses battery for a
+   measured run and holds `caffeinate` while it runs. Other containers in the
+   Docker VM are recorded in `environment.md`; stopping them is the owner's call.
+2. **Cluster up, seeded, observed:** `EXPLAINER.md` "How to re-run", steps 0–3.
+   `measure.sh --dry` passing is the go signal.
+3. **`loadtest/measure.sh`**: re-mints one account per VU, then for `health`,
+   `drill` and `play`: warm-up, HPA back to 1 replica, 10/25/50/100 VUs ×
+   180s with `hpa.tsv` recording, `prom-export.mjs`, report.
+4. **Commit `results/runs/<stamp>-*`** (summary, meta, md, SVGs, `hpa.tsv`,
+   `prometheus.json`, `replicas.svg`, `environment.md`) and write
+   `results/README.md` with the headline and the caveats in `EXPLAINER.md`.
+   Only then tear down: Prometheus is an emptyDir.
+
+For a cloud cluster the old list still applies: #7 built, a separate Supabase
+project wired to its api (note its compute size — the pooler limits are part
+of the result), ≥ peak-VU accounts via `provision.mjs`, then the same levels.
 
 `.github/workflows/loadtest.yml` (manual dispatch only) runs the same thing
 from a GitHub runner; it mints tokens from repository secrets for the test
