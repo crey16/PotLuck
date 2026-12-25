@@ -253,3 +253,6 @@ export function coachRowView(
   if (decision.verdict === "ungraded") return "hidden";
   return row ? row.kind : "idle";
 }
+
+/** The page's client. One per page load: the queue, memo and latch are shared. */
+export const coachClient: CoachClient = createCoachClient();

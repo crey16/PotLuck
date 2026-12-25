@@ -1,5 +1,6 @@
 import { HandSummary } from "./HandSummary";
 import { buildReviewFromHistory } from "@/lib/play/review";
+import { coachClient } from "@/lib/play/coach";
 import type { PlayHandReview } from "@/lib/play/api";
 import {
   HISTORICAL_PLAY_SOLVE_PACK_IDS, PLAY_SOLVE_PACK_ID,
@@ -129,7 +130,9 @@ export function HandReview({
         auditable rather than merely readable.
       */}
       {review.decisions.length > 0 && (
-        <HandSummary model={buildReviewFromHistory(review)} />
+        // `coach` (#59): only the saved review can explain a decision — it is
+        // the only model whose decisions carry a server id.
+        <HandSummary model={buildReviewFromHistory(review)} coach={coachClient} />
       )}
 
       {review.decisions.length === 0 ? (
