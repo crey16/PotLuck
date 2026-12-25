@@ -1161,3 +1161,114 @@ def test_regression_correct_verdict_false_positives(text):
 )
 def test_regression_correct_verdict_still_flags_the_chosen_action(text):
     assert check(text, A).contradictions, text
+
+
+# --------------------------------------------------------------------------
+# Re-test regression corpus (PR #67 re-test of 46a92ba)
+# --------------------------------------------------------------------------
+
+P87 = dataclasses.replace(P, hand_class="87s")
+P44 = dataclasses.replace(P, hand_class="44")
+P98O = dataclasses.replace(P, hand_class="98o")
+
+
+@pytest.mark.parametrize(
+    "facts,text",
+    [
+        # BLOCKING: an exempt number word followed by a unit is the value 1.
+        (FB, "Calling costs only one big blind."),
+        (FB, "Calling costs the one big blind you posted."),
+        (FB, "Calling costs this one big blind."),
+        (FB, "That one bb matters."),
+        (FB, "Each one bb counts."),
+        (FB, "Folding costs only one percent."),
+        (FB, "It costs no one percent."),
+        # "a big blind" is 1bb, like "half a big blind" is 0.5bb.
+        (FB, "Folding costs a big blind."),
+        (FB, "Folding costs a bb."),
+        (FB, "Folding costs an extra big blind."),
+        # The equity fraction needs an equity context.
+        (FB, "Folding costs 0.541."),
+        (FB, "Bet 0.541 of the pot."),
+        # Only the decision's own hand is exempt, never a value.
+        (P87, "With 87s you lose 87 times."),
+        (P87, "87s folds 87% here."),
+        (P87, "With 76s, folding costs 0.37bb."),
+        (P44, "44 is worth 44."),
+        (P44, "With 44 you have 44 in the pot."),
+        (P44, "Holding 44, raise 44 times."),
+        (P22, "Holding 22 is worth 22."),
+        (FB, "You are 5th-percentile."),
+    ],
+)
+def test_retest_bypasses_fail(facts, text):
+    result = check(text, facts, verdict_check=False)
+    assert result.ok is False, result
+
+
+def test_retest_one_unit_is_the_value_one():
+    one = dataclasses.replace(
+        FB,
+        actions=(
+            _act("Fold", "fold", None, 0.0, 1.0, chosen=True),
+            _act("Call", "call", None, 99.2, 0.0, best=True),
+        ),
+    )
+    assert check("Folding costs only one big blind.", one).ok
+    assert check("Folding costs a big blind.", one).ok
+    assert check("Folding costs an extra big blind.", one).ok
+
+
+@pytest.mark.parametrize(
+    "facts,text",
+    [
+        (P87, "With 87s from the BTN, folding costs 0.37bb."),
+        (P87, "Fold with 87s is correct here."),
+        (P87, "Holding 8-7s, you should raise to 2.5bb instead."),
+        (P87, "87 suited is a raise from the button."),
+        (P98O, "98o is a fold; 98 offsuit and 9-8o are the same hand."),
+        (P44, "44 is a hand the solver plays this way from the BB."),
+        (P44, "Pocket 44 is a raise; with 44s you raise to 2.5bb."),
+        (FB, "Folding costs a few big blinds."),
+        (FB, "Folding costs a couple of big blinds."),
+        (FB, "Folding costs one of your 11.8 big blinds."),
+        (FB, "Your equity of 0.541 is enough."),
+    ],
+)
+def test_retest_good_text_grounds(facts, text):
+    result = check(text, facts, verdict_check=False)
+    assert result.ok, result
+
+
+@pytest.mark.parametrize(
+    "facts,text",
+    [
+        (FB, "Nice laydown."),
+        (FB, "Folding was hardly a mistake."),
+        (FB, "This is no real mistake."),
+        (FB, "Folding was reasonable."),
+        (FB, "Folding was defensible."),
+        (FB, "Great job folding."),
+        (FB, "You were right to fold."),
+    ],
+)
+def test_retest_praise_on_a_bad_verdict_is_flagged(facts, text):
+    assert check(text, facts).contradictions, text
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "Calling instead of folding would be a mistake.",
+        "Raising or calling would both be mistakes.",
+    ],
+)
+def test_retest_counterfactual_naming_the_chosen_action_is_flagged(text):
+    assert check(text, A).contradictions, text
+
+
+@pytest.mark.parametrize(
+    "text", ["Calling here is a leak.", "Calling was a costly misstep."]
+)
+def test_retest_correct_verdict_flags_leak_and_misstep(text):
+    assert check(text, A).contradictions, text
