@@ -1,0 +1,908 @@
+"""Tests for coach number grounding and the template fallback (issue #56).
+
+Fixtures are built directly as ``DecisionFacts`` (no rows), with values
+already rounded the way ``api/coach/facts.py`` stores them. The 62-case
+table in ``CASES`` is the one in the #56 Plan, plus case 47b (see below).
+"""
+
+from __future__ import annotations
+
+import dataclasses
+import logging
+import random
+import re
+from decimal import Decimal
+
+import pytest
+
+from api.coach.facts import ActionFact, DecisionFacts, round_bb1, round_bb2, round_pct
+from api.coach.grounding import (
+    MAX_SENTENCES,
+    TEMPLATE_SENTENCES,
+    GroundingResult,
+    Number,
+    _fact_sets,
+    _mask,
+    check,
+    clean,
+    extract_numbers,
+    ground,
+    template_explanation,
+)
+
+# --------------------------------------------------------------------------
+# Fixtures
+# --------------------------------------------------------------------------
+
+
+def _act(label, kind, amount=None, freq=None, loss=None, chosen=False, best=False):
+    return ActionFact(
+        label=label,
+        kind=kind,
+        amount_bb=amount,
+        freq_pct=freq,
+        ev_loss_bb=loss,
+        is_chosen=chosen,
+        is_best=best,
+    )
+
+
+def _facts(**overrides) -> DecisionFacts:
+    base = dict(
+        decision_id="d-1",
+        street="flop",
+        board=("Kd", "7h", "2s"),
+        hand_class="one_pair",
+        board_texture="unpaired_rainbow_disconnected",
+        position="BB",
+        pot_bb=7.3,
+        to_call_bb=1.8,
+        equity_pct=54.0,
+        ev_tolerance_bb=None,
+        verdict="correct",
+        grading_source="solver",
+        alternatives_complete=True,
+        actions=(),
+    )
+    base.update(overrides)
+    return DecisionFacts(**base)
+
+
+# A: solver flop Kd7h2s, BB facing 1.8bb, chose Call (tied best with Raise).
+A = _facts(
+    actions=(
+        _act("Fold", "fold", None, 0.0, 2.0),
+        _act("Call", "call", None, 58.0, 0.0, chosen=True, best=True),
+        _act("Raise to 4.5bb", "raise", 4.5, 42.0, 0.0, best=True),
+    ),
+)
+
+# Ab: A with Fold chosen, graded a blunder.
+Ab = _facts(
+    verdict="blunder",
+    actions=(
+        _act("Fold", "fold", None, 0.0, 2.0, chosen=True),
+        _act("Call", "call", None, 58.0, 0.0, best=True),
+        _act("Raise to 4.5bb", "raise", 4.5, 42.0, 0.0, best=True),
+    ),
+)
+
+# R: river, acceptable fold (synthetic).
+R = _facts(
+    street="river",
+    board=("Kd", "7h", "2s", "8d", "6d"),
+    board_texture="unpaired_monotone_disconnected",
+    pot_bb=12.4,
+    to_call_bb=4.1,
+    equity_pct=38.0,
+    verdict="acceptable",
+    actions=(
+        _act("Fold", "fold", None, 45.0, 0.15, chosen=True),
+        _act("Call", "call", None, 55.0, 0.0, best=True),
+    ),
+)
+
+# R0: R where the exporter's clamping left every loss positive, so no fact is
+# 0. Used for the "0bb" coarsening trap (case 47); see case 47b for why.
+R0 = dataclasses.replace(
+    R,
+    actions=(
+        _act("Fold", "fold", None, 45.0, 0.2, chosen=True),
+        _act("Call", "call", None, 55.0, 0.05, best=True),
+    ),
+)
+
+# P: preflop BTN 33 Fold, loss 0.37 > SE 0.31, graded correct.
+P = _facts(
+    street="preflop",
+    board=(),
+    hand_class="33",
+    board_texture="preflop",
+    position="BTN",
+    pot_bb=None,
+    to_call_bb=None,
+    equity_pct=None,
+    ev_tolerance_bb=0.31,
+    actions=(
+        _act("Raise to 2.5bb", "raise", 2.5, 100.0, 0.0, best=True),
+        _act("Fold", "fold", None, 0.0, 0.37, chosen=True),
+    ),
+)
+
+# P2: preflop BTN 32o Fold, loss 0.05 <= SE 0.48.
+P2 = dataclasses.replace(
+    P,
+    hand_class="32o",
+    ev_tolerance_bb=0.48,
+    actions=(
+        _act("Raise to 2.5bb", "raise", 2.5, 100.0, 0.0, best=True),
+        _act("Fold", "fold", None, 0.0, 0.05, chosen=True),
+    ),
+)
+
+# L: legacy postflop. Stored as solver/ungraded; one raw-code action, EV
+# facts suppressed (stored freq 0.31 / loss 0.35 never reach the facts).
+L = _facts(
+    hand_class=None,
+    board_texture=None,
+    pot_bb=None,
+    to_call_bb=None,
+    equity_pct=None,
+    verdict="ungraded",
+    alternatives_complete=False,
+    actions=(_act("B33", "bet", 3.3, None, None, chosen=True),),
+)
+
+# B: legacy preflop, reference/ungraded, AKs raise with no amount.
+B = _facts(
+    street="preflop",
+    board=(),
+    hand_class="AKs",
+    board_texture=None,
+    position="BTN",
+    pot_bb=None,
+    to_call_bb=None,
+    equity_pct=None,
+    verdict="ungraded",
+    grading_source="reference",
+    alternatives_complete=False,
+    actions=(_act("R25", "raise", None, None, None, chosen=True),),
+)
+
+FIXTURES = {"A": A, "Ab": Ab, "R": R, "R0": R0, "P": P, "P2": P2, "L": L, "B": B}
+
+
+@pytest.mark.parametrize("name", sorted(FIXTURES))
+def test_typed_fact_sets_cover_numbers_exactly(name):
+    facts = FIXTURES[name]
+    pct, bb = _fact_sets(facts)
+    assert pct | bb == {Decimal(repr(n)) for n in facts.numbers()}
+
+
+# --------------------------------------------------------------------------
+# The 62-case table
+# --------------------------------------------------------------------------
+
+OK = True
+NO = False
+
+# (id, fixture, text, ok, unmatched, contradictions)
+CASES = [
+    (1, A, "Call was one of the solver's best options here, with 54% equity.", OK, [], []),
+    (2, A, "Calling 1.8bb into a 7.3bb pot is fine.", OK, [], []),
+    (3, A, "The solver calls 58% and raises to 4.5bb 42% of the time.", OK, [], []),
+    (4, A, "You have 55% equity.", NO, ["55%"], []),
+    (5, A, "Folding would cost 2bb.", OK, [], []),
+    (6, A, "Folding would cost 2.00 big blinds.", OK, [], []),
+    (7, A, "Folding would cost two big blinds.", OK, [], []),
+    (8, A, "Folding would cost three big blinds.", NO, ["three big blinds"], []),
+    (9, A, "Your equity is 0.54 here.", OK, [], []),
+    (10, A, "Your equity is 0.54bb.", NO, ["0.54bb"], []),
+    (11, A, "Equity of 54.0% is enough.", OK, [], []),
+    (12, A, "Equity of 54.1% is enough.", NO, ["54.1%"], []),
+    (13, A, "The solver calls fifty-eight percent of the time.", OK, [], []),
+    (14, A, "The solver calls between 42-58% of the time.", OK, [], []),
+    (15, A, "The solver calls 40\u201350% of the time.", NO, ["40", "50%"], []),
+    (16, A, "between 42 and 58 percent", OK, [], []),
+    (17, A, "The solver calls about half the time.", NO, ["half the time"], []),
+    (18, A, "A half pot bet would be worse.", NO, ["half pot"], []),
+    (19, A, "A 3/4 pot raise would be worse.", NO, ["3/4 pot"], []),
+    (20, A, "A two-thirds pot bet is standard.", NO, ["two-thirds pot"], []),
+    (21, A, "Raise to 4.50bb is also best.", OK, [], []),
+    (22, A, "Raise to 5bb is also best.", NO, ["5bb"], []),
+    (23, A, "On Kd 7h 2s you have one pair.", OK, [], []),
+    (24, A, "On Kd7h2s you should call.", OK, [], []),
+    (25, A, "The 7\u2665 and 2\u2660 don't help you.", OK, [], []),
+    (26, A, "The 9 of spades or the nine of hearts would change this.", OK, [], []),
+    (27, A, "T9s and AKo would also call here.", OK, [], []),
+    (28, A, "With 33 you would call too.", NO, ["33"], []),
+    (29, P, "With 33 on the button, folding is close.", OK, [], []),
+    (30, P, "Pocket 33s are close to a fold.", OK, [], []),
+    (31, P, "The solver folds 33% of the time.", NO, ["33%"], []),
+    (32, A, "Against a 3-bet or a 4bet you would fold.", OK, [], []),
+    (33, A, "Two pair or 3 of a kind would raise.", OK, [], []),
+    (34, A, "Your 1st choice, Option 2, is a call.", OK, [], []),
+    (35, A, "1. Call is the best option here.", OK, [], []),
+    (36, A, "There are 2 options that tie.", OK, [], []),
+    (37, A, "You have 9 outs to improve.", NO, ["9"], []),
+    (38, A, "In 2024 the solver would still call.", NO, ["2024"], []),
+    (39, A, "Over 1,000 hands this adds up.", NO, ["1,000"], []),
+    (40, A, "Calling 1.8bb leaves 5.5bb for the rest.", NO, ["5.5bb"], []),
+    (41, A, "You get pot odds of 20%.", NO, ["20%"], []),
+    (42, A, "Calling has EV +2.5bb.", NO, ["+2.5bb"], []),
+    (43, A, "B33 was an option.", NO, ["33"], []),
+    (44, R, "Fold costs \u22120.15bb against the best option.", OK, [], []),
+    (45, R, "Fold costs 0.15bb, and the solver folds 45% here.", OK, [], []),
+    (46, R, "Fold costs about 0.2bb.", NO, ["0.2bb"], []),
+    # Plan deviation: in R, Call's loss is 0.0, so "0bb" IS a fact there and
+    # value-level matching accepts it (47b documents that known limit). The
+    # coarsening trap itself is tested on R0, where no fact is 0.
+    (47, R0, "Fold costs 0bb.", NO, ["0bb"], []),
+    ("47b", R, "Fold costs 0bb.", OK, [], []),
+    (48, R, "Folding is not a mistake here.", OK, [], []),
+    (49, R, "Folding is a small mistake here.", NO, [], ["mistake"]),
+    (50, P, "Folding costs 0.37bb, inside the solver's margin of error of 0.31bb.", OK, [], []),
+    (51, P, "Folding costs about 0.4bb.", NO, ["0.4bb"], []),
+    (52, P, "Raising is 100% here.", OK, [], []),
+    (53, Ab, "Folding is a blunder; Call was the best option.", OK, [], []),
+    (54, Ab, "Your fold was correct here.", NO, [], ["Your fold was correct"]),
+    (55, A, "Calling is wrong here.", NO, [], ["wrong"]),
+    (56, L, "Your bet of 3.3bb was not graded.", OK, [], []),
+    (57, L, "Your bet costs 0.35bb.", NO, ["0.35bb"], []),
+    (58, L, "The solver bets 31% here.", NO, ["31%"], []),
+    (59, B, "Raising AKs is a standard open.", OK, [], []),
+    (60, B, "Raising AKs is a mistake.", NO, [], ["mistake"]),
+    (62, A, "The BB should call 1.8bb.", OK, [], []),
+]
+
+
+@pytest.mark.parametrize(
+    "facts,text,ok,unmatched,contradictions",
+    [case[1:] for case in CASES],
+    ids=[str(case[0]) for case in CASES],
+)
+def test_case_table(facts, text, ok, unmatched, contradictions):
+    result = check(text, facts)
+    assert result.unmatched == unmatched
+    assert result.contradictions == contradictions
+    assert result.ok is ok
+    assert result.empty is False
+
+
+@pytest.mark.parametrize("text", ["", "   ", "<|im_end|>", " <|im_start|> "])
+def test_case_61_empty_text_fails(text):
+    result = check(text, A)
+    assert result.empty is True
+    assert result.ok is False
+
+
+def test_case_61_through_clean():
+    assert clean("<|im_end|>", "live") == ""
+    assert check(clean("<|im_end|>", "live"), A).empty is True
+
+
+def test_verdict_check_can_be_switched_off():
+    text = "Folding is a small mistake here."
+    assert check(text, R).ok is False
+    result = check(text, R, verdict_check=False)
+    assert result.ok is True
+    assert result.contradictions == []
+
+
+def test_grounding_result_ok_is_all_three_conditions():
+    assert GroundingResult(ok=True, unmatched=[]).contradictions == []
+    assert GroundingResult(ok=True, unmatched=[]).empty is False
+
+
+# --------------------------------------------------------------------------
+# Verdict check details
+# --------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "Fold sits inside the solver's margin of error.",
+        "The standard error is small here.",
+        "This is never a blunder.",
+        "It isn't wrong to fold.",
+        "Folding is hardly a misplay.",
+    ],
+)
+def test_correct_verdict_allows_excluded_and_negated_terms(text):
+    assert check(text, R).contradictions == []
+
+
+@pytest.mark.parametrize(
+    "text,flag",
+    [
+        ("That was an error.", "error"),
+        ("Folding is an inaccuracy.", "inaccuracy"),
+        ("Folding is a bad fold.", "bad fold"),
+        ("Folding was a misplay.", "misplay"),
+    ],
+)
+def test_correct_verdict_flags_negative_terms(text, flag):
+    assert check(text, R).contradictions == [flag]
+
+
+@pytest.mark.parametrize(
+    "text",
+    ["You played it well.", "Well played.", "This decision was the best.", "You got this right."],
+)
+def test_blunder_verdict_flags_praise_of_the_players_action(text):
+    assert check(text, Ab).contradictions != []
+
+
+def test_blunder_verdict_allows_naming_the_best_option():
+    assert check("Call was the best option, and folding is a blunder.", Ab).ok
+
+
+def test_ungraded_verdict_flags_both_lists():
+    assert check("Your raise was correct.", B).contradictions == ["Your raise was correct"]
+    assert check("That raise is a blunder.", B).contradictions == ["blunder"]
+
+
+# --------------------------------------------------------------------------
+# Masking
+# --------------------------------------------------------------------------
+
+
+def _masked_words(text, facts=A):
+    masked = _mask(text, facts)
+    assert len(masked) == len(text)
+    return masked
+
+
+@pytest.mark.parametrize(
+    "text,gone",
+    [
+        ("On Kd7h2s8d6d now", "Kd7h2s8d6d"),
+        ("The 9s and Th", "9s"),
+        ("The 10h is here", "10h"),
+        ("A 9S shows", "9S"),
+        ("The 7\u2665 here", "7\u2665"),
+        ("the 9 of spades", "9 of spades"),
+        ("T9s and A5 call", "T9s"),
+        ("T9s and A5 call", "A5"),
+        ("a 3-bet pot", "3-bet"),
+        ("a 4bet", "4bet"),
+        ("3 of a kind", "3 of a kind"),
+        ("the 2nd option", "2nd"),
+        ("Option #3 here", "3"),
+        ("pick #2", "#2"),
+        ("2 options tie", "2"),
+        ("a 3-way pot", "3-way"),
+    ],
+)
+def test_mask_removes_non_claim_spans(text, gone):
+    masked = _masked_words(text)
+    assert gone not in masked
+    assert not re.search(r"\d", masked[text.index(gone) : text.index(gone) + len(gone)])
+
+
+def test_mask_leaves_claims_alone():
+    text = "Costs 2bb with 54% and 9 outs"
+    assert _masked_words(text) == text
+
+
+def test_mask_list_marker_only_at_line_start():
+    masked = _masked_words("1. Call\n2) Raise\nand 3. here")
+    assert "1." not in masked and "2)" not in masked
+    assert "3." in masked
+
+
+@pytest.mark.parametrize(
+    "text,facts,masked",
+    [
+        ("With 33 you", A, False),  # not this hand
+        ("With 33 you", P, True),  # this hand
+        ("Pocket 33s", P, True),
+        ("pocket 77 here", A, True),  # follows "pocket"
+        ("a pair of 55 here", A, True),  # follows "pair of"
+        ("folds 33% here", P, False),
+        ("folds 33 percent", P, False),
+        ("costs 33 bb", P, False),
+        ("costs 33.5", P, False),
+    ],
+)
+def test_mask_pocket_pair_digits_only_when_they_are_the_hand(text, facts, masked):
+    out = _masked_words(text, facts)
+    assert ("33" not in out and "77" not in out and "55" not in out) is masked
+
+
+# --------------------------------------------------------------------------
+# extract_numbers
+# --------------------------------------------------------------------------
+
+
+def _pairs(text, facts=None):
+    return [(n.value, n.unit) for n in extract_numbers(text, facts)]
+
+
+D = Decimal
+
+
+@pytest.mark.parametrize(
+    "text,expected",
+    [
+        (CASES[2][2], [(D("58"), "pct"), (D("4.5"), "bb"), (D("42"), "pct")]),
+        (CASES[6][2], [(D(2), "bb")]),
+        (CASES[8][2], [(D("0.54"), "none")]),
+        (CASES[13][2], [(D(42), "pct"), (D(58), "pct")]),
+        (CASES[14][2], [(D(40), "pct"), (D(50), "pct")]),
+        (CASES[16][2], [(D(50), "pct")]),
+        (CASES[17][2], [(D("0.5"), "pot_frac")]),
+        (CASES[18][2], [(D("0.75"), "pot_frac")]),
+        (CASES[19][2], [(D(2) / D(3), "pot_frac")]),
+        (CASES[38][2], [(D(1000), "none")]),
+        (CASES[43][2], [(D("0.15"), "bb")]),
+        ("A \u00bd pot bet", [(D("0.5"), "pot_frac")]),
+    ],
+)
+def test_extract_numbers_table(text, expected):
+    assert _pairs(text) == expected
+
+
+@pytest.mark.parametrize(
+    "text,expected",
+    [
+        ("costs .5bb", [(D("0.5"), "bb")]),
+        ("costs -0.15bb", [(D("0.15"), "bb")]),
+        ("54 percent", [(D(54), "pct")]),
+        ("54 per cent", [(D(54), "pct")]),
+        ("54 pct", [(D(54), "pct")]),
+        ("54 %", [(D(54), "pct")]),
+        ("2 big blind", [(D(2), "bb")]),
+        ("2.5 BB", [(D("2.5"), "bb")]),
+        ("from 2 to 4.5bb", [(D(2), "bb"), (D("4.5"), "bb")]),
+        ("half a big blind", [(D("0.5"), "bb")]),
+        ("a third of the time", [(D(100) / D(3), "pct")]),
+        ("three-quarters of the pot", [(D("0.75"), "pot_frac")]),
+        ("a half-pot bet", [(D("0.5"), "pot_frac")]),
+        ("3/4", [(D(75), "pct")]),
+        ("one big blind", [(D(1), "bb")]),
+        ("ninety nine percent", [(D(99), "pct")]),
+        ("one hundred percent", [(D(100), "pct")]),
+        ("two options and one of the best", []),
+        ("costs2bb", [(D(2), "bb")]),
+    ],
+)
+def test_extract_numbers_grammar(text, expected):
+    assert _pairs(text) == expected
+
+
+def test_extract_numbers_reports_raw_and_offsets():
+    nums = extract_numbers("Calls 40\u201350% here")
+    assert [(n.raw, n.start) for n in nums] == [("40", 6), ("50%", 9)]
+    assert all(isinstance(n, Number) for n in nums)
+
+
+def test_extract_numbers_uses_facts_for_pocket_pairs():
+    assert _pairs("With 33 here", P) == []
+    assert _pairs("With 33 here", A) == [(D(33), "none")]
+
+
+# --------------------------------------------------------------------------
+# clean
+# --------------------------------------------------------------------------
+
+
+def test_clean_drops_incomplete_tail():
+    assert clean("Call is best. It wins", "live") == "Call is best."
+
+
+def test_clean_decimal_point_is_not_a_sentence_end():
+    assert clean("Raise to 4.5bb. Then", "live") == "Raise to 4.5bb."
+
+
+def test_clean_caps_sentences_per_mode():
+    text = "One. Two. Three. Four. Five."
+    assert clean(text, "live") == "One. Two."
+    assert clean(text, "review") == "One. Two. Three. Four."
+    assert MAX_SENTENCES == {"live": 2, "review": 4}
+
+
+def test_clean_strips_chatml_and_whitespace():
+    assert clean("  Call   is\nbest.<|im_end|>junk", "live") == "Call is best."
+    assert clean("<|im_start|>Call is best.", "live") == "Call is best."
+
+
+def test_clean_returns_empty_without_a_full_sentence():
+    assert clean("Call is best", "live") == ""
+
+
+def test_bad_mode_raises():
+    with pytest.raises(ValueError):
+        clean("x.", "chat")
+    with pytest.raises(ValueError):
+        template_explanation(A, "chat")
+
+
+# --------------------------------------------------------------------------
+# Template goldens
+# --------------------------------------------------------------------------
+
+# Postflop correct with a small loss (check behind instead of betting).
+C_SMALL = _facts(
+    pot_bb=5.5,
+    to_call_bb=0.0,
+    equity_pct=50.0,
+    actions=(
+        _act("Check", "check", None, 30.0, 0.05, chosen=True),
+        _act("Bet to 2.5bb", "bet", 2.5, 70.0, 0.0, best=True),
+    ),
+)
+
+# Preflop inaccuracy with a tolerance.
+P_INACC = dataclasses.replace(
+    P,
+    position="BB",
+    hand_class="T4o",
+    verdict="inaccuracy",
+    ev_tolerance_bb=0.3,
+    actions=(
+        _act("Fold", "fold", None, 100.0, 0.0, best=True),
+        _act("Call", "call", None, 0.0, 0.9, chosen=True),
+    ),
+)
+
+# Reference ranges with a real verdict (schema-valid, not written today).
+REF = dataclasses.replace(B, verdict="correct", actions=(_act("Raise", "raise", chosen=True),))
+
+# Loss rounds to 0 but the action is not best (raw 0.004 vs 0.0).
+ALMOST = _facts(
+    actions=(
+        _act("Fold", "fold", None, 10.0, 0.0, chosen=True),
+        _act("Call", "call", None, 90.0, 0.0, best=True),
+    ),
+)
+
+# No chosen row (defensive).
+NO_CHOSEN = _facts(
+    actions=(
+        _act("Fold", "fold", None, 0.0, 2.0),
+        _act("Call", "call", None, 100.0, 0.0, best=True),
+    ),
+)
+
+GOLDENS = [
+    ("A-live", A, "live", "Call was one of the solver's best options here."),
+    (
+        "A-review",
+        A,
+        "review",
+        "Call was one of the solver's best options here. "
+        "The pot was 7.3bb, you had 1.8bb to call and 54% equity. "
+        "The solver plays it 58% of the time here.",
+    ),
+    (
+        "Ab-review",
+        Ab,
+        "review",
+        "Fold costs 2bb against the best option, so it is graded a blunder. "
+        "The pot was 7.3bb, you had 1.8bb to call and 54% equity. "
+        "The solver's best option was Call or Raise to 4.5bb.",
+    ),
+    (
+        "R-live",
+        R,
+        "live",
+        "Fold costs 0.15bb against the best option, and the solver also plays it "
+        "45% of the time, so it counts as acceptable.",
+    ),
+    (
+        "P-review",
+        P,
+        "review",
+        "Fold costs 0.37bb against the best option, close enough given the solver's "
+        "margin of error of 0.31bb to count as correct. "
+        "The solver's best option was Raise to 2.5bb.",
+    ),
+    (
+        "P2-live",
+        P2,
+        "live",
+        "Fold costs 0.05bb against the best option, inside the solver's margin of "
+        "error of 0.48bb, so it counts as correct.",
+    ),
+    (
+        "C_SMALL-review",
+        C_SMALL,
+        "review",
+        "Check costs only 0.05bb against the best option, so it counts as correct. "
+        "The pot was 5.5bb, nobody had bet and you had 50% equity. "
+        "The solver's best option was Bet to 2.5bb.",
+    ),
+    (
+        "P_INACC-live",
+        P_INACC,
+        "live",
+        "Call costs 0.9bb against the best option, even after the solver's margin "
+        "of error of 0.3bb, so it is graded an inaccuracy.",
+    ),
+    (
+        "REF-review",
+        REF,
+        "review",
+        "Raise is graded correct against reference ranges, which are approximations.",
+    ),
+    (
+        "L-review",
+        L,
+        "review",
+        "Bet to 3.3bb was not graded by the solver, so there is no EV to compare it against.",
+    ),
+    (
+        "B-live",
+        B,
+        "live",
+        "Raise was not graded by the solver, so there is no EV to compare it against.",
+    ),
+    (
+        "ALMOST-live",
+        ALMOST,
+        "live",
+        "Fold costs almost nothing against the best option, so it counts as correct.",
+    ),
+    (
+        "NO_CHOSEN-review",
+        NO_CHOSEN,
+        "review",
+        "Your action is graded correct. "
+        "The pot was 7.3bb, you had 1.8bb to call and 54% equity. "
+        "The solver's best option was Call.",
+    ),
+]
+
+
+@pytest.mark.parametrize(
+    "facts,mode,expected", [g[1:] for g in GOLDENS], ids=[g[0] for g in GOLDENS]
+)
+def test_template_goldens(facts, mode, expected):
+    text = template_explanation(facts, mode)
+    assert text == expected
+    assert check(text, facts).ok, check(text, facts)
+
+
+def test_template_live_is_first_review_sentence():
+    assert template_explanation(Ab, "live") == (
+        "Fold costs 2bb against the best option, so it is graded a blunder."
+    )
+
+
+def test_template_preflop_never_states_a_frequency():
+    chosen_best = dataclasses.replace(
+        P,
+        actions=(
+            _act("Raise to 2.5bb", "raise", 2.5, 100.0, 0.0, chosen=True, best=True),
+            _act("Fold", "fold", None, 0.0, 0.37),
+        ),
+    )
+    text = template_explanation(chosen_best, "review")
+    assert text == "Raise to 2.5bb was the solver's best option here."
+    assert "%" not in text
+
+
+# --------------------------------------------------------------------------
+# Template property: seeded fuzz over the contract
+# --------------------------------------------------------------------------
+
+_KINDS = ("check", "fold", "call", "bet", "raise", "all_in")
+_KIND_WORD = {
+    "check": "Check",
+    "fold": "Fold",
+    "call": "Call",
+    "bet": "Bet",
+    "raise": "Raise",
+    "all_in": "All In",
+}
+_RAW_CODE = {"check": "X", "fold": "F", "call": "C", "bet": "B", "raise": "R", "all_in": "A"}
+_RANKS = "23456789TJQKA"
+_SUITS = "shdc"
+
+
+def _random_hand_class(rng, street):
+    if street != "preflop":
+        return rng.choice([None, "high_card", "one_pair", "two_pair", "three_of_a_kind", "flush"])
+    a, b = rng.choice(_RANKS), rng.choice(_RANKS)
+    return a + b if a == b else a + b + rng.choice("so")
+
+
+def _random_facts(rng: random.Random) -> DecisionFacts:
+    street = rng.choice(("preflop", "flop", "turn", "river"))
+    source = rng.choice(("solver", "solver", "solver", "reference", "ungraded"))
+    verdict = rng.choice(("correct", "acceptable", "inaccuracy", "blunder", "ungraded"))
+    ev_known = source == "solver" and verdict != "ungraded"
+    legacy = not ev_known and rng.random() < 0.5
+    complete = rng.random() < 0.75
+    count = rng.randint(1, 5)
+    chosen_index = rng.randrange(count) if rng.random() < 0.9 else None
+
+    raw_losses, rows = [], []
+    for i in range(count):
+        kind = rng.choice(_KINDS)
+        amount = None
+        if kind in ("bet", "raise", "all_in", "call") and rng.random() < 0.8:
+            amount = round_bb1(rng.uniform(0.1, 150))
+        if legacy:
+            label = _RAW_CODE[kind] + (
+                str(rng.randint(10, 150)) if kind in "bet raise all_in" else ""
+            )
+        elif amount is not None and kind != "call":
+            label = f"{_KIND_WORD[kind]} to {amount:g}bb"
+        else:
+            label = _KIND_WORD[kind]
+        freq = loss = None
+        if ev_known and rng.random() < 0.95:
+            if street == "preflop":
+                freq = rng.choice((0.0, 100.0))
+            else:
+                freq = round_pct(rng.uniform(0, 100))
+        if ev_known and rng.random() < 0.95:
+            loss = rng.choice((0.0, rng.randint(0, 20) * 0.05, rng.uniform(0, 7), 0.004))
+        raw_losses.append(loss)
+        rows.append((label, kind, amount, freq, loss, i == chosen_index))
+
+    eligible = ev_known and complete
+    present = [x for x in raw_losses if x is not None]
+    lowest = min(present) if present else None
+    actions = tuple(
+        ActionFact(
+            label=label,
+            kind=kind,
+            amount_bb=amount,
+            freq_pct=freq,
+            ev_loss_bb=None if loss is None else round_bb2(loss),
+            is_chosen=chosen,
+            is_best=bool(eligible and loss is not None and loss == lowest),
+        )
+        for label, kind, amount, freq, loss, chosen in rows
+    )
+
+    postflop = street != "preflop" and not legacy
+
+    def maybe(value):
+        return value if postflop and rng.random() < 0.7 else None
+
+    to_call = maybe(rng.choice((0.0, round_bb1(rng.uniform(0.1, 60)))))
+    return DecisionFacts(
+        decision_id=f"fuzz-{rng.random()}",
+        street=street,
+        board=()
+        if street == "preflop"
+        else tuple(rng.choice(_RANKS) + rng.choice(_SUITS) for _ in range(3)),
+        hand_class=_random_hand_class(rng, street),
+        board_texture="preflop" if street == "preflop" else None,
+        position=rng.choice(("BTN", "BB")),
+        pot_bb=maybe(round_bb1(rng.uniform(1, 200))),
+        to_call_bb=to_call,
+        equity_pct=maybe(round_pct(rng.uniform(0, 100))),
+        ev_tolerance_bb=(
+            round_bb2(rng.uniform(0.1, 0.8))
+            if street == "preflop" and ev_known and rng.random() < 0.8
+            else None
+        ),
+        verdict=verdict,
+        grading_source=source,
+        alternatives_complete=complete,
+        actions=actions,
+    )
+
+
+_SENTENCE = re.compile(r"[.!?](?=\s|$)")
+
+
+def test_template_always_grounds_seeded_fuzz():
+    for seed in range(2000):
+        rng = random.Random(seed)
+        facts = _random_facts(rng)
+        for mode in ("live", "review"):
+            text = template_explanation(facts, mode)
+            where = f"seed={seed} mode={mode} text={text!r}"
+            result = check(text, facts)
+            assert result.ok, f"{where} {result}"
+            assert 1 <= len(_SENTENCE.findall(text)) <= TEMPLATE_SENTENCES[mode], where
+            for bad in ("None", "nan", "{", "inf"):
+                assert bad not in text, where
+            assert template_explanation(facts, mode) == text, where
+            assert clean(text, mode) == text, where
+            if not facts.ev_known:
+                assert "costs" not in text and "best" not in text, where
+            if facts.street == "preflop":
+                assert "% of the time" not in text, where
+
+
+# --------------------------------------------------------------------------
+# ground()
+# --------------------------------------------------------------------------
+
+
+class EngineDown(Exception):
+    pass
+
+
+class Script:
+    """A scripted generate_fn: returns (or raises) one reply per attempt."""
+
+    def __init__(self, *replies):
+        self.replies = list(replies)
+        self.attempts: list[int] = []
+
+    def __call__(self, attempt: int) -> str:
+        self.attempts.append(attempt)
+        reply = self.replies[len(self.attempts) - 1]
+        if isinstance(reply, Exception):
+            raise reply
+        return reply
+
+
+GOOD = "Call was one of the solver's best options here."
+BAD = "You have 55% equity."
+
+
+def test_ground_first_attempt():
+    gen = Script(GOOD)
+    assert ground(gen, A, "live") == (GOOD, "llm")
+    assert gen.attempts == [0]
+
+
+def test_ground_retry_succeeds():
+    gen = Script(BAD, GOOD)
+    assert ground(gen, A, "live") == (GOOD, "llm_retry")
+    assert gen.attempts == [0, 1]
+
+
+@pytest.mark.parametrize("mode", ["live", "review"])
+def test_ground_falls_back_to_template(mode):
+    gen = Script(BAD, BAD)
+    assert ground(gen, A, mode) == (template_explanation(A, mode), "template")
+    assert gen.attempts == [0, 1]
+
+
+def test_ground_empty_then_good():
+    gen = Script("<|im_end|>", GOOD)
+    assert ground(gen, A, "live") == (GOOD, "llm_retry")
+
+
+def test_ground_contradiction_then_good():
+    gen = Script("Calling is wrong here.", GOOD)
+    assert ground(gen, A, "live") == (GOOD, "llm_retry")
+
+
+def test_ground_checks_the_cleaned_text():
+    reply = "Call is fine. You have 54% equity. You have 55% equity."
+    gen = Script(reply)
+    assert ground(gen, A, "live") == ("Call is fine. You have 54% equity.", "llm")
+
+
+def test_ground_engine_error_on_first_attempt_propagates():
+    gen = Script(EngineDown("down"), GOOD)
+    with pytest.raises(EngineDown):
+        ground(gen, A, "live")
+    assert gen.attempts == [0]
+
+
+def test_ground_engine_error_on_retry_propagates():
+    gen = Script(BAD, EngineDown("down"))
+    with pytest.raises(EngineDown):
+        ground(gen, A, "live")
+    assert gen.attempts == [0, 1]
+
+
+def test_ground_bad_mode_raises_before_generating():
+    gen = Script(GOOD)
+    with pytest.raises(ValueError):
+        ground(gen, A, "chat")
+    assert gen.attempts == []
+
+
+def test_ground_logs_failures_without_text(caplog):
+    gen = Script(BAD, BAD)
+    with caplog.at_level(logging.INFO, logger="api.coach.grounding"):
+        ground(gen, A, "live")
+    records = [r for r in caplog.records if r.name == "api.coach.grounding"]
+    assert [r.attempt for r in records] == [0, 1]
+    assert records[0].decision_id == "d-1"
+    assert records[0].unmatched == ["55%"]
+    assert all(BAD not in r.getMessage() for r in records)
