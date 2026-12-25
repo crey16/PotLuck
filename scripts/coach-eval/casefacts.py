@@ -7,9 +7,16 @@ anywhere and is not a database id).
 """
 from __future__ import annotations
 
-from api import play_solver as ps
-from api.coach.facts import DecisionFacts, facts_from_rows
-from api.coach.prompt import build_messages
+import sys
+from pathlib import Path
+
+_ROOT = Path(__file__).resolve().parents[2]
+if str(_ROOT) not in sys.path:
+    sys.path.insert(0, str(_ROOT))
+
+from api import play_solver as ps  # noqa: E402
+from api.coach.facts import DecisionFacts, facts_from_rows  # noqa: E402
+from api.coach.prompt import build_messages  # noqa: E402
 
 
 def facts_for(case: dict) -> DecisionFacts:
