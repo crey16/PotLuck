@@ -208,6 +208,42 @@ out="$(run_isolated bash "$HERE/dev.sh" 2>&1)"; code=$?
 if [ "$code" != 0 ] && [ ! -e "$MARKER" ]; then ok "(g) dev.sh: parity gap refused before node/npx ran"
 else bad "(g) dev.sh: parity gap refused before node/npx ran" "exit=$code marker=$(cat "$MARKER" 2>/dev/null)"; fi
 
+echo "dev.sh: refuses ENGINE_URL / ENGINE_API_KEY in .env.localdev (#62)"
+for name in ENGINE_URL ENGINE_API_KEY; do
+  new_app
+  write_good_localdev
+  case "$name" in
+    ENGINE_URL) echo "ENGINE_URL=http://127.0.0.1:8090" >> "$APP/.env.localdev" ;;
+    *) echo "ENGINE_API_KEY=sekrit-engine-key-value" >> "$APP/.env.localdev" ;;
+  esac
+  out="$(run_isolated bash "$HERE/dev.sh" 2>&1)"; code=$?
+  if [ "$code" = 2 ] && [ ! -e "$MARKER" ]; then ok "dev.sh: $name in .env.localdev refused, nothing ran"
+  else bad "dev.sh: $name in .env.localdev refused, nothing ran" "exit=$code marker=$(cat "$MARKER" 2>/dev/null) out=$out"; fi
+  case "$out" in *"$name"*) ok "dev.sh: refusal names $name" ;; *) bad "dev.sh: refusal names $name" "$out" ;; esac
+  case "$out" in *sekrit-engine-key-value*|*8090*) bad "dev.sh: refusal prints no value" "$out" ;; *) ok "dev.sh: refusal prints no value" ;; esac
+done
+
+new_app
+write_good_localdev
+echo "export ENGINE_API_KEY=x" >> "$APP/.env.localdev"
+out="$(run_isolated bash "$HERE/dev.sh" 2>&1)"; code=$?
+if [ "$code" = 2 ] && [ ! -e "$MARKER" ]; then ok "dev.sh: 'export ENGINE_API_KEY=' form refused too"
+else bad "dev.sh: 'export ENGINE_API_KEY=' form refused too" "exit=$code out=$out"; fi
+
+new_app
+write_good_localdev
+echo "ENGINE_MODEL=some-label" >> "$APP/.env.localdev"
+out="$(run_isolated bash "$HERE/dev.sh" 2>&1)"; code=$?
+expect_code "dev.sh: ENGINE_MODEL in .env.localdev is allowed" 0 "$code" "$out"
+
+new_app
+write_good_localdev
+printf '#!/usr/bin/env bash\nenv > "%s/npx.env"\n' "$APP" > "$SHIMS/npx"
+out="$(run_isolated ENGINE_URL=http://127.0.0.1:8090 ENGINE_API_KEY=exported-key bash "$HERE/dev.sh" 2>&1)"; code=$?
+expect_code "dev.sh: exported ENGINE_* (not in .env.localdev) are accepted" 0 "$code" "$out"
+if grep -qx "ENGINE_URL=http://127.0.0.1:8090" "$APP/npx.env" 2>/dev/null && grep -qx "ENGINE_API_KEY=exported-key" "$APP/npx.env"; then
+  ok "dev.sh: exported ENGINE_* reach the servers"; else bad "dev.sh: exported ENGINE_* reach the servers"; fi
+
 echo "env.sh: writes .env.localdev from supabase status"
 new_app
 cp "$FAKE_PROD" "$APP/.env.local"

@@ -1,0 +1,486 @@
+{
+  "date": "2026-12-25",
+  "promptVersion": "coach-prompt:v1",
+  "model": "smollm2-1.7b-instruct-q8",
+  "load": {
+    "start": 5.12,
+    "end": 4.38
+  },
+  "checks": [
+    {
+      "phase": "P1",
+      "name": "status answers 200 {available:true}",
+      "pass": true,
+      "detail": "{\"available\":true}"
+    },
+    {
+      "phase": "P1",
+      "name": "status JSON has exactly one key",
+      "pass": true,
+      "detail": "available"
+    },
+    {
+      "phase": "P1",
+      "name": "toggle reads \"Coach notes: Off\"",
+      "pass": true,
+      "detail": ""
+    },
+    {
+      "phase": "P1",
+      "name": "toggle has aria-pressed=false",
+      "pass": true,
+      "detail": ""
+    },
+    {
+      "phase": "P1",
+      "name": "at least 3 graded decisions played",
+      "pass": true,
+      "detail": "4 graded"
+    },
+    {
+      "phase": "P1",
+      "name": "zero /api/coach/explain requests with live notes off",
+      "pass": true,
+      "detail": "0 requests"
+    },
+    {
+      "phase": "P1",
+      "name": "no coach note shown",
+      "pass": true,
+      "detail": ""
+    },
+    {
+      "phase": "P2",
+      "name": "toggle switches to \"Coach notes: On\"",
+      "pass": true,
+      "detail": ""
+    },
+    {
+      "phase": "P2",
+      "name": "cookie potluck_coach_live=1 survives a reload",
+      "pass": true,
+      "detail": ""
+    },
+    {
+      "phase": "P2",
+      "name": "one live explain per graded decision (normal pace)",
+      "pass": true,
+      "detail": "4 calls for 4 graded decisions"
+    },
+    {
+      "phase": "P2",
+      "name": "each live explain is sent after its decision POST returned",
+      "pass": true,
+      "detail": "{\"early\":0,\"unknown\":0,\"dup\":0}"
+    },
+    {
+      "phase": "P2",
+      "name": "every note's tag and text match its response",
+      "pass": true,
+      "detail": "4 notes, 0 mismatched"
+    },
+    {
+      "phase": "P2",
+      "name": "no live explain was over budget (503) at a normal pace (L2)",
+      "pass": true,
+      "detail": "0 x 503"
+    },
+    {
+      "phase": "P2",
+      "name": "the last note is still shown on the hand-complete screen",
+      "pass": true,
+      "detail": ""
+    },
+    {
+      "phase": "P2",
+      "name": "fast play: a decision was saved while a live note was still pending (play never waits)",
+      "pass": true,
+      "detail": "1 live calls for 4 decisions"
+    },
+    {
+      "phase": "P2",
+      "name": "fast play: at most one live call per decision (latest-only gate)",
+      "pass": true,
+      "detail": ""
+    },
+    {
+      "phase": "P2",
+      "name": "fast play: the note shown is the latest decision's",
+      "pass": true,
+      "detail": "status 200"
+    },
+    {
+      "phase": "P2",
+      "name": "toggling off hides the note at once",
+      "pass": true,
+      "detail": ""
+    },
+    {
+      "phase": "P2",
+      "name": "no live explain is sent after toggling off",
+      "pass": true,
+      "detail": ""
+    },
+    {
+      "phase": "P3",
+      "name": "the history list links the played hand",
+      "pass": true,
+      "detail": ""
+    },
+    {
+      "phase": "P3",
+      "name": "\"Explaining…\" is shown while the request runs",
+      "pass": true,
+      "detail": ""
+    },
+    {
+      "phase": "P3",
+      "name": "3-4 decisions explained",
+      "pass": true,
+      "detail": "4"
+    },
+    {
+      "phase": "P3",
+      "name": "every label and footnote matches source",
+      "pass": true,
+      "detail": "4/4"
+    },
+    {
+      "phase": "P3",
+      "name": "review explain requests never overlap",
+      "pass": true,
+      "detail": ""
+    },
+    {
+      "phase": "P3",
+      "name": "revisiting an explained decision sends no request",
+      "pass": true,
+      "detail": ""
+    },
+    {
+      "phase": "P3",
+      "name": "after a reload the same decision comes back cached:true",
+      "pass": true,
+      "detail": ""
+    },
+    {
+      "phase": "P3",
+      "name": "local coach_explanations rows match the answers (by mode, current prompt_version)",
+      "pass": true,
+      "detail": ""
+    },
+    {
+      "phase": "P4",
+      "name": "(a) Explain after the stop returns 503",
+      "pass": true,
+      "detail": "status 503, 0.0 s after stop"
+    },
+    {
+      "phase": "P4",
+      "name": "(a) every coach control in the review disappears, with no error text",
+      "pass": true,
+      "detail": ""
+    },
+    {
+      "phase": "P4",
+      "name": "(b) the live explain after the stop returns 503",
+      "pass": true,
+      "detail": "1 live calls: 503"
+    },
+    {
+      "phase": "P4",
+      "name": "(b) the toggle disappears and no note is shown",
+      "pass": true,
+      "detail": ""
+    },
+    {
+      "phase": "P4",
+      "name": "(b) play is unaffected: every decision saved (201)",
+      "pass": true,
+      "detail": "201,201,201"
+    },
+    {
+      "phase": "P4",
+      "name": "(b) the next hand deals",
+      "pass": true,
+      "detail": ""
+    },
+    {
+      "phase": "P4",
+      "name": "(c) a fresh page's status is {available:false}",
+      "pass": true,
+      "detail": "{\"available\":false}"
+    },
+    {
+      "phase": "P4",
+      "name": "(c) no toggle on a fresh /play",
+      "pass": true,
+      "detail": ""
+    },
+    {
+      "phase": "P4",
+      "name": "(c) no Explain button on a fresh review",
+      "pass": true,
+      "detail": ""
+    },
+    {
+      "phase": "P4",
+      "name": "(c) no row was written for the outage",
+      "pass": true,
+      "detail": "12 -> 12"
+    },
+    {
+      "phase": "P5",
+      "name": "after a reload the review's Explain button is back",
+      "pass": true,
+      "detail": ""
+    },
+    {
+      "phase": "P5",
+      "name": "a decision explained before the outage comes back cached:true",
+      "pass": true,
+      "detail": "status 200"
+    },
+    {
+      "phase": "P5",
+      "name": "a new decision gets a fresh answer (cached:false)",
+      "pass": true,
+      "detail": "status 200"
+    },
+    {
+      "phase": "P5",
+      "name": "tab A: the hand dealt < 30 s after the 503 (or after a re-check while down) still has no toggle",
+      "pass": true,
+      "detail": "dealt 1.6 s after"
+    },
+    {
+      "phase": "P5",
+      "name": "tab A: the first hand dealt >= 30 s later brings the toggle back, still On",
+      "pass": true,
+      "detail": ""
+    },
+    {
+      "phase": "P5",
+      "name": "tab A: its next graded decision gets a note",
+      "pass": true,
+      "detail": ""
+    },
+    {
+      "phase": "P5",
+      "name": "tab C (L3): the toggle stays hidden over new hands",
+      "pass": true,
+      "detail": ""
+    },
+    {
+      "phase": "P5",
+      "name": "tab C (L3): a reload brings the toggle back",
+      "pass": true,
+      "detail": ""
+    },
+    {
+      "phase": "P5",
+      "name": "a network failure shows \"Couldn't load an explanation right now.\" and Try again",
+      "pass": true,
+      "detail": ""
+    },
+    {
+      "phase": "X",
+      "name": "engine key in no file of the browser bundle (.next/dev/static)",
+      "pass": true,
+      "detail": ""
+    },
+    {
+      "phase": "X",
+      "name": "\"8090\" in no file of the browser bundle (.next/dev/static)",
+      "pass": true,
+      "detail": "0 files"
+    },
+    {
+      "phase": "P6",
+      "name": "the engine is still running (the server must ignore it)",
+      "pass": true,
+      "detail": ""
+    },
+    {
+      "phase": "P6",
+      "name": "status is {available:false} with ENGINE_URL unset",
+      "pass": true,
+      "detail": "{\"available\":false}"
+    },
+    {
+      "phase": "P6",
+      "name": "no toggle, even with the cookie set to 1",
+      "pass": true,
+      "detail": ""
+    },
+    {
+      "phase": "P6",
+      "name": "a hand plays with zero explain calls",
+      "pass": true,
+      "detail": ""
+    },
+    {
+      "phase": "P6",
+      "name": "no Explain button in review",
+      "pass": true,
+      "detail": ""
+    },
+    {
+      "phase": "P6",
+      "name": "a direct POST /api/coach/explain returns 503 coach_unavailable at once",
+      "pass": true,
+      "detail": "503 in 7 ms"
+    },
+    {
+      "phase": "X",
+      "name": "the browser never contacted the engine",
+      "pass": true,
+      "detail": "0"
+    },
+    {
+      "phase": "X",
+      "name": "the browser contacted only the app and the local Supabase",
+      "pass": true,
+      "detail": ""
+    },
+    {
+      "phase": "X",
+      "name": "the engine key appears in no response body or header the browser received",
+      "pass": true,
+      "detail": ""
+    },
+    {
+      "phase": "X",
+      "name": "the engine key is not in the dev:local log",
+      "pass": true,
+      "detail": ""
+    },
+    {
+      "phase": "X",
+      "name": "no model text is in the API log",
+      "pass": true,
+      "detail": "18 texts checked"
+    },
+    {
+      "phase": "P7",
+      "name": "the run's rows appeared in the LOCAL db (positive proof)",
+      "pass": true,
+      "detail": "105 rows across 8 tables"
+    },
+    {
+      "phase": "P7",
+      "name": "the throwaway user is deleted with every row (cascade)",
+      "pass": true,
+      "detail": "0 rows left"
+    },
+    {
+      "phase": "P7",
+      "name": "the engine key file is removed",
+      "pass": true,
+      "detail": ""
+    },
+    {
+      "phase": "P7",
+      "name": "the two shared test users are unchanged",
+      "pass": true,
+      "detail": ""
+    },
+    {
+      "phase": "P7",
+      "name": "ports 3100, the API port and 8090 are free",
+      "pass": true,
+      "detail": ""
+    }
+  ],
+  "latencies": {
+    "live": [
+      1.56,
+      0.966,
+      1.149,
+      1.291,
+      1,
+      0.898,
+      0.803
+    ],
+    "review": [
+      1.195,
+      1.292,
+      1.588,
+      1.664,
+      1.878
+    ],
+    "review_cached": [
+      0.013
+    ],
+    "unavailable": [
+      0.014
+    ]
+  },
+  "limitations": [
+    {
+      "id": "L1",
+      "observed": "review button still shown 0.0 s after the stop; the explain got 503 and the coach UI hid",
+      "matches": true
+    },
+    {
+      "id": "L1 (re-check)",
+      "observed": "toggle hidden on the hand dealt 2 s after the 503; back on the hand dealt 31 s after",
+      "matches": true
+    },
+    {
+      "id": "L3",
+      "observed": "a page loaded while the engine was down kept the toggle hidden over a new hand (yes); a reload brought it back (yes)",
+      "matches": true
+    }
+  ],
+  "screenshots": [
+    "p1-live-off.png",
+    "p2-live-note.png",
+    "p3-review-note.png",
+    "p4-review-hidden.png",
+    "p4-play-hidden.png",
+    "p5-play-back.png",
+    "p5-review-failed.png",
+    "p6-no-engine-play.png"
+  ],
+  "logSummary": {
+    "explanations": 18,
+    "bySource": {
+      "llm": 18,
+      "llm_retry": 0,
+      "template": 0
+    },
+    "byMode": {
+      "live": 11,
+      "review": 7
+    },
+    "cached": 2,
+    "groundingFailed": 0,
+    "unavailable": 2,
+    "engineStateChanges": 2,
+    "elapsed": {
+      "live": [
+        1.556,
+        0.963,
+        1.145,
+        1.287,
+        0.849,
+        0.996,
+        0.894,
+        1.238,
+        0.799,
+        0.868,
+        1.345
+      ],
+      "review": [
+        1.191,
+        1.289,
+        1.584,
+        1.66,
+        0.004,
+        0.005,
+        1.874
+      ]
+    }
+  }
+}

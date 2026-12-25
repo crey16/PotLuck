@@ -88,6 +88,20 @@ bash scripts/localdb/apply-migration.sh supabase/migrations/0017_m12a_coach_expl
 checkout is missing from the ledger. Versions in the ledger that this checkout
 doesn't have, because another worktree added them, are listed as a `note`.
 
+## Running the coach locally
+
+The coach (M12A) needs the owner's inference engine on `127.0.0.1:8090`. Its
+`ENGINE_URL` and `ENGINE_API_KEY` are **exported for one run, never put in
+`.env.localdev`** (`dev.sh` refuses to start if they are there, because a
+value in that file would silently beat the exported one):
+
+```bash
+ENGINE_URL=http://127.0.0.1:8090 ENGINE_API_KEY="$(cat <keyfile>)" npm run dev:local
+```
+
+How the coach works: [`api/coach/EXPLAINER.md`](../../api/coach/EXPLAINER.md).
+The full engine-up-and-down check: [`scripts/coach-e2e/README.md`](../coach-e2e/README.md).
+
 ## Files
 
 | File | Committed? | What |
@@ -127,6 +141,8 @@ database (docker, supabase, curl, psql, node). It refuses (exit 2) when:
    `.env.localdev` key, and a missing one would fall through to production.
    Fix: add the name to `.env.localdev` (`env.sh` keeps hand-added keys).
 4. `supabase/` is linked to a remote project (`supabase/.temp/project-ref`).
+5. (`dev.sh` only) `.env.localdev` defines `ENGINE_URL` or `ENGINE_API_KEY`.
+   Export them for the run instead (see "Running the coach locally").
 
 ## Never
 

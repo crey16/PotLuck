@@ -307,6 +307,24 @@ localdb_guard_localdev() {
   localdb_guard_parity "$file"
 }
 
+# The coach's engine settings (#62) must not live in .env.localdev. dev.sh
+# sources that file with `set -a` and uvicorn reads it with --env-file, so a
+# value there would silently beat the ENGINE_URL / ENGINE_API_KEY that
+# scripts/coach-e2e and scripts/coach-eval export for each run (and would keep
+# the coach on in every dev:local session). Export them instead. Names only are
+# printed, never values. ENGINE_MODEL (a cache label) is allowed.
+localdb_guard_no_engine_in_localdev() {
+  local file name found=""
+  file="$(localdb_app_root)/.env.localdev"
+  [ -f "$file" ] || return 0
+  for name in $(_localdb_env_names "$file"); do
+    case "$name" in
+      ENGINE_URL|ENGINE_API_KEY) found="$found $name" ;;
+    esac
+  done
+  [ -z "$found" ] || _localdb_die ".env.localdev defines$found. Remove it from .env.localdev (and keep it out of .env.local, whose names the parity rule copies into .env.localdev), then export it for the run instead: see \"Running the coach locally\" in scripts/localdb/README.md."
+}
+
 # What every script runs first: the shell environment, and .env.localdev if it exists.
 localdb_guard_preflight() {
   local file
