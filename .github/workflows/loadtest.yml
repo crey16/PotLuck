@@ -51,8 +51,8 @@ jobs:
           node-version: 20
       - uses: grafana/setup-k6-action@v1
 
-      - name: Guard tests
-        run: node --test loadtest/lib/guard.test.mjs
+      - name: Loadtest unit tests (guard, report, prom-export, hpa-log)
+        run: node --test loadtest/lib/guard.test.mjs loadtest/results/*.test.mjs loadtest/hpa-log.test.mjs
 
       - name: Mint test-account tokens
         if: inputs.scenario != 'health'
