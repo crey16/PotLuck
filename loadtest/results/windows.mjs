@@ -61,3 +61,25 @@ export function samplesFromPrometheus(data) {
   const result = data?.series?.hpa_current_replicas?.result || [];
   return result.flatMap((series) => series.values.map(([t, v]) => ({ t: Number(t), replicas: Number(v) })));
 }
+
+/**
+ * Largest sample value inside each level window, across every series.
+ * @param {{level:number,start:number,end:number}[]} windows
+ * @param {{t:number, value:number}[]} samples  epoch seconds
+ * @returns {Map<number, number | null>} null = no sample in window
+ */
+export function maxByLevel(windows, samples) {
+  const out = new Map();
+  for (const w of windows) {
+    const inside = samples.filter((s) => s.t >= w.start && s.t <= w.end && Number.isFinite(s.value));
+    out.set(w.level, inside.length ? Math.max(...inside.map((s) => s.value)) : null);
+  }
+  return out;
+}
+
+/** RSS samples from prometheus.json's rss_bytes_by_pod, or null if the run has no such series (#45). */
+export function rssSamplesFromPrometheus(data) {
+  const series = data?.series?.rss_bytes_by_pod;
+  if (!series) return null;
+  return (series.result || []).flatMap((s) => s.values.map(([t, v]) => ({ t: Number(t), value: Number(v) })));
+}

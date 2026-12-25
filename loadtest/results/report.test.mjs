@@ -188,3 +188,61 @@ test("no hpa.tsv / prometheus.json (or no meta): no replicas column", () => {
   writeFileSync(join(dir, "hpa.tsv"), HPA_TSV);
   assert.doesNotMatch(table(parseSummary(path), "all"), /Replicas/);
 });
+
+// ---------------------------------------------------------------------------
+// #45: max RSS per pod per level, from prometheus.json's rss_bytes_by_pod.
+
+const MiB = 1024 * 1024;
+function rssProm({ withReplicas = false } = {}) {
+  const series = {
+    rss_bytes_by_pod: {
+      result: [
+        // pod a: 100 MiB in c10, 150 MiB in c25, a 999 MiB sample in the c10→c25 gap (ignored)
+        { metric: { pod: "api-a" }, values: [[T0 + 15, String(100 * MiB)], [T0 + 200, String(999 * MiB)], [T0 + 300, String(150 * MiB)]] },
+        // pod b: 120.4 MiB in c10 (the max there), nothing later
+        { metric: { pod: "api-b" }, values: [[T0 + 60, String(120.4 * MiB)]] },
+      ],
+    },
+  };
+  if (withReplicas) series.hpa_current_replicas = { result: [{ metric: {}, values: [[T0 + 15, "1"]] }] };
+  return { series };
+}
+
+test("Max RSS/pod column: max over pods and samples inside each level window, in MiB", () => {
+  const { dir, path } = fixture(summary());
+  writeFileSync(join(dir, "prometheus.json"), JSON.stringify(rssProm()));
+  const run = parseSummary(path);
+  for (const which of ["all", "primary"]) {
+    const md = table(run, which);
+    const header = md.split("\n")[0].replace(/^\| | \|$/g, "").split(" | ");
+    const col = header.indexOf("Max RSS/pod (MiB)");
+    assert.ok(col > 0, `${which} table has the column`);
+    assert.equal(rowOf(md, 10)[col].replace(/ \|$/, ""), "120");
+    assert.equal(rowOf(md, 25)[col].replace(/ \|$/, ""), "150");
+    assert.equal(rowOf(md, 50)[col].replace(/ \|$/, ""), "—");
+  }
+});
+
+test("Max RSS/pod sits after the replicas column when both are present", () => {
+  const { dir, path } = fixture(summary());
+  writeFileSync(join(dir, "prometheus.json"), JSON.stringify(rssProm({ withReplicas: true })));
+  const header = table(parseSummary(path), "all").split("\n")[0];
+  assert.match(header, /Replicas \(min→max\) \| Max RSS\/pod \(MiB\) \|$/);
+});
+
+test("no rss_bytes_by_pod series (old runs): no Max RSS column, table unchanged", () => {
+  const { dir, path } = fixture(summary());
+  const prom = { series: { hpa_current_replicas: { result: [{ metric: {}, values: [[T0 + 15, "1"]] }] } } };
+  writeFileSync(join(dir, "prometheus.json"), JSON.stringify(prom));
+  const md = table(parseSummary(path), "all");
+  assert.doesNotMatch(md, /RSS/);
+  assert.match(md.split("\n")[0], /Replicas \(min→max\) \|$/);
+});
+
+test("the report's PromQL block lists the RSS query", () => {
+  const { dir, path } = fixture(summary());
+  writeReport(path);
+  assert.ok(
+    readFileSync(join(dir, "summary.md"), "utf8").includes('max by (pod) (process_resident_memory_bytes{job="potluck-api"})'),
+  );
+});
