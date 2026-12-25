@@ -32,7 +32,7 @@ const NOT_METRICS = 'route!="/api/metrics"';
 export const QUERIES = [
   { name: "server_p95_s", query: `histogram_quantile(0.95, sum by (le) (rate(potluck_http_request_duration_seconds_bucket{${NOT_METRICS}}[1m])))` },
   { name: "server_p95_by_route_s", query: `histogram_quantile(0.95, sum by (le, route) (rate(potluck_http_request_duration_seconds_bucket{${NOT_METRICS}}[1m])))` },
-  { name: "ratio_5xx", query: 'sum(rate(potluck_http_requests_total{status_class="5xx"}[1m])) / sum(rate(potluck_http_requests_total[1m]))' },
+  { name: "ratio_5xx", query: '(sum(rate(potluck_http_requests_total{status_class="5xx"}[1m])) or vector(0)) / sum(rate(potluck_http_requests_total[1m]))' },
   { name: "in_flight_by_pod", query: "sum by (pod) (potluck_http_requests_in_progress)" },
   { name: "rps_by_pod", query: `sum by (pod) (rate(potluck_http_requests_total{${NOT_METRICS}}[1m]))` },
   { name: "hpa_current_replicas", query: 'kube_horizontalpodautoscaler_status_current_replicas{horizontalpodautoscaler="api"}' },

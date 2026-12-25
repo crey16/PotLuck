@@ -262,7 +262,7 @@ function promql(run) {
     "```promql\n" +
     'histogram_quantile(0.95, sum by (le) (rate(potluck_http_request_duration_seconds_bucket{route!="/api/metrics"}[1m])))\n' +
     'histogram_quantile(0.95, sum by (le, route) (rate(potluck_http_request_duration_seconds_bucket{route!="/api/metrics"}[1m])))\n' +
-    'sum(rate(potluck_http_requests_total{status_class="5xx"}[1m])) / sum(rate(potluck_http_requests_total[1m]))\n' +
+    '(sum(rate(potluck_http_requests_total{status_class="5xx"}[1m])) or vector(0)) / sum(rate(potluck_http_requests_total[1m]))\n' +
     "sum by (pod) (potluck_http_requests_in_progress)\n" +
     'sum by (pod) (rate(potluck_http_requests_total{route!="/api/metrics"}[1m]))\n' +
     'kube_horizontalpodautoscaler_status_current_replicas{horizontalpodautoscaler="api"}\n' +

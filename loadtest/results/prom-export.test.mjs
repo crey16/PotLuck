@@ -55,6 +55,11 @@ test("only localhost / 127.0.0.1 Prometheus URLs are accepted", () => {
   }
 });
 
+test("the 5xx ratio is 0, not 'no data', when there were no 5xx responses", () => {
+  const q = QUERIES.find((x) => x.name === "ratio_5xx").query;
+  assert.match(q, /or vector\(0\)\) \/ sum/);
+});
+
 test("query_range URL carries the query, window and 15s step", () => {
   const url = new URL(buildQueryUrl("http://localhost:19090/", "up{job=\"x\"}", 100, 200));
   assert.equal(url.origin + url.pathname, "http://localhost:19090/api/v1/query_range");
