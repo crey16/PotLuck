@@ -1,3 +1,7 @@
+"use client";
+
+// Client-only: it hands the page's coach client (#59) to HandSummary. Its one
+// caller, PlayHistoryShell, was already a client component.
 import { HandSummary } from "./HandSummary";
 import { buildReviewFromHistory } from "@/lib/play/review";
 import { coachClient } from "@/lib/play/coach";
