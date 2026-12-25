@@ -208,6 +208,9 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--api-log", type=Path, help="default: newest .local/api-*.log")
     parser.add_argument("--quiet-window", action="store_true", help="this run is in the quiet window")
     parser.add_argument("--date", default=date_cls.today().isoformat())
+    parser.add_argument("--limit", type=int, help="smoke check: only the first N cases")
+    parser.add_argument("--results-dir", type=Path, default=report.RESULTS,
+                        help="smoke checks should write to .local/, not results/")
     args = parser.parse_args(argv)
 
     env = load_localdev(app_root())
@@ -232,19 +235,25 @@ def main(argv: list[str] | None = None) -> int:
         "hardware": HARDWARE,
         "quiet_window": args.quiet_window,
     }
+    decisions = {k: v["decision_id"] for k, v in seeded["cases"].items()}
+    cases = json.loads(EVAL_SET.read_text("utf8"))["cases"]
+    if args.limit:
+        cases = cases[: args.limit]
+        decisions = {c["case_id"]: decisions[c["case_id"]] for c in cases}
     run(
-        cases=json.loads(EVAL_SET.read_text("utf8"))["cases"],
-        decisions={k: v["decision_id"] for k, v in seeded["cases"].items()},
+        cases=cases,
+        decisions=decisions,
         warmup_decision_id=seeded["warmup_decision_id"],
         client=client,
         read_events=lambda: logparse.read_events(log_path),
-        clear_cache=lambda: cache.delete_eval_rows(env["DATABASE_URL"], user_id, PROMPT_VERSION),
+        clear_cache=lambda: cache.delete_eval_rows(env["DATABASE_URL"], user_id, PROMPT_VERSION,
+                                                   list(decisions.values())),
         reps=args.reps,
         label=args.label,
         date=args.date,
         run_id=secrets.token_hex(4),
         metadata=metadata,
-        results=report.RESULTS,
+        results=args.results_dir,
         loadavg=lambda: os.getloadavg()[0],
     )
     return 0

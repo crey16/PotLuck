@@ -180,6 +180,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--engine-url", default=os.environ.get("ENGINE_URL", "http://127.0.0.1:8090"))
     parser.add_argument("--key-file", type=Path, help="file holding ENGINE_API_KEY (mode 600)")
     parser.add_argument("--quiet", action="store_true")
+    parser.add_argument("--limit", type=int, help="only the first N cases")
     args = parser.parse_args(argv)
 
     require_loopback("ENGINE_URL", args.engine_url)
@@ -194,6 +195,8 @@ def main(argv: list[str] | None = None) -> int:
     else:
         cases = select_cases(all_cases, args.split)
         suffix = "" if args.split == "tune" else f"-{args.split}"
+    if args.limit:
+        cases = cases[: args.limit]
     modes = ("live", "review") if args.mode == "both" else (args.mode,)
     data = run(cases, engine, label=args.label, out=LOCAL / f"diagnose-{args.label}{suffix}.json",
                modes=modes, echo=not args.quiet)
