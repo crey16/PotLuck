@@ -16,6 +16,7 @@ from pydantic import BaseModel, Field
 from api import observability
 from api.db import get_connection
 from api.deps import current_user_id
+from api.coach.routes import router as coach_router
 from api.daily import router as daily_router
 from api.friends import router as friends_router
 from api.games import router as games_router
@@ -60,6 +61,7 @@ app.include_router(games_disputes_router)  # #12
 app.include_router(games_tournaments_router)  # #13
 app.include_router(games_selfentry_router)  # #14
 app.include_router(metrics_router)  # #10
+app.include_router(coach_router)  # #52 coach (#54 status, #58 explain)
 
 XP_CORRECT_ANSWER = 10
 
