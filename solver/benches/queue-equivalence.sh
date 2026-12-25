@@ -23,7 +23,9 @@
 #      SHA256SUMS is checked first)
 #
 # Needs: cargo, node, docker (unless JOBQUEUE_DSN is set) and a Python with
-# psycopg (PYTHON, else the repo's .venv, else python3). The fixture solves in
+# psycopg: $PYTHON, else the repo's .venv, else python3. A system python3
+# usually lacks psycopg, so outside the main checkout (e.g. a worktree with
+# no .venv) run it as  PYTHON=/path/to/.venv/bin/python ./queue-equivalence.sh The fixture solves in
 # ~10 s at 12 threads, so the whole run takes about 1-3 minutes. Correctness
 # does not depend on machine load, so this needs no quiet window.
 set -euo pipefail
@@ -40,7 +42,13 @@ SPOT=bench-3bp
 if [[ -n "${PYTHON:-}" ]]; then PY=$PYTHON
 elif [[ -x "$REPO/.venv/bin/python" ]]; then PY="$REPO/.venv/bin/python"
 else PY=python3; fi
-"$PY" -c "import psycopg" 2>/dev/null || { echo "queue-equivalence: $PY has no psycopg (set PYTHON=...)"; exit 2; }
+"$PY" -c "import psycopg" 2>/dev/null || {
+  echo "queue-equivalence: '$PY' cannot import psycopg, which the queue needs."
+  echo "  Point PYTHON at a Python that has it, e.g.:"
+  echo "    PYTHON=$REPO/.venv/bin/python $0"
+  echo "  (or install it: $PY -m pip install 'psycopg[binary]>=3.2,<4')"
+  exit 2
+}
 
 ( cd "$BASE" && shasum -a 256 -c --quiet SHA256SUMS ) \
   || { echo "queue-equivalence: FAIL baseline files do not match benches/baseline/SHA256SUMS"; exit 1; }

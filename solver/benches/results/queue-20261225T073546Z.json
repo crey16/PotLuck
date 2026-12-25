@@ -1,0 +1,1075 @@
+{
+  "issue": 4,
+  "workload": "A",
+  "workload_note": "fixture bench-3bp x 8 flops; short (~15-25 min on the 12-core Mac)",
+  "subgame_file": "solver/benches/fixtures/bench-3bp.json",
+  "flops": [
+    "AcQcTd",
+    "AcQd5h",
+    "Ac9c8d",
+    "Ac7d4h",
+    "Ac4c2d",
+    "Kc9c9d",
+    "Kc9d9h",
+    "KcTd5h"
+  ],
+  "solve_gb": 1.0,
+  "power": "ac",
+  "gates": {
+    "load_threshold": 2.0,
+    "load_wait_s": 900.0,
+    "load_gate": true,
+    "allow_battery": false
+  },
+  "machine": {
+    "hw.model": "Mac16,8",
+    "hw.memsize": "51539607552",
+    "hw.perflevel0.logicalcpu": "8",
+    "hw.perflevel1.logicalcpu": "4",
+    "platform": "macOS-15.6.1-arm64-arm-64bit-Mach-O",
+    "usable_cores": 12,
+    "rustc": "rustc 1.97.1 (8bab26f4f 2026-07-14) (Homebrew)",
+    "git_sha": "34597f7f18dae0b3b88f09c709bf7c83be10ba29",
+    "binary": "solver/target/release/root-ev",
+    "binary_sha256": "042d6211640a46c3af5134c4338c70a8346fc92dd4a73a185dc7a03bbe9082e0",
+    "solver_version": "solver@0ad59ffcfa7b3870"
+  },
+  "start_utc": "2026-12-25T07:35:46Z",
+  "end_utc": "2026-12-25T17:53:56Z",
+  "runs": [
+    {
+      "rep": 0,
+      "arm": "1x12",
+      "workers": 1,
+      "threads": 12,
+      "schema": "bench_20261225t073546z_a_0_1x12",
+      "start_utc": "2026-12-25T07:50:47Z",
+      "end_utc": "2026-12-25T07:52:23Z",
+      "exit_code": 0,
+      "makespan_s": 96.515,
+      "flops_planned": 8,
+      "flops_solved": 8,
+      "flops_per_hour": 298.40054033884076,
+      "per_flop": [
+        {
+          "subgame": "bench-3bp",
+          "flop": "Ac4c2d",
+          "solve_seconds": 8.898,
+          "peak_rss_bytes": 426917888,
+          "threads": 12
+        },
+        {
+          "subgame": "bench-3bp",
+          "flop": "Ac7d4h",
+          "solve_seconds": 14.254,
+          "peak_rss_bytes": 680230912,
+          "threads": 12
+        },
+        {
+          "subgame": "bench-3bp",
+          "flop": "Ac9c8d",
+          "solve_seconds": 8.685,
+          "peak_rss_bytes": 400605184,
+          "threads": 12
+        },
+        {
+          "subgame": "bench-3bp",
+          "flop": "AcQcTd",
+          "solve_seconds": 7.969,
+          "peak_rss_bytes": 374439936,
+          "threads": 12
+        },
+        {
+          "subgame": "bench-3bp",
+          "flop": "AcQd5h",
+          "solve_seconds": 14.095,
+          "peak_rss_bytes": 636600320,
+          "threads": 12
+        },
+        {
+          "subgame": "bench-3bp",
+          "flop": "Kc9c9d",
+          "solve_seconds": 13.973,
+          "peak_rss_bytes": 406732800,
+          "threads": 12
+        },
+        {
+          "subgame": "bench-3bp",
+          "flop": "Kc9d9h",
+          "solve_seconds": 12.013,
+          "peak_rss_bytes": 418086912,
+          "threads": 12
+        },
+        {
+          "subgame": "bench-3bp",
+          "flop": "KcTd5h",
+          "solve_seconds": 16.307,
+          "peak_rss_bytes": 670285824,
+          "threads": 12
+        }
+      ],
+      "peak_rss_bytes_max": 680230912,
+      "load_before": 3.31494140625,
+      "load1_min": 3.31494140625,
+      "load1_mean": 12.490673828125,
+      "load1_max": 19.58642578125,
+      "swap_used_mib_max": 5873.88,
+      "samples": 10,
+      "swapouts_delta": 0,
+      "contaminated": true,
+      "gate_reason": "load 3.31 never fell below 2.00 in 900s"
+    },
+    {
+      "rep": 0,
+      "arm": "2x6",
+      "workers": 2,
+      "threads": 6,
+      "schema": "bench_20261225t073546z_a_1_2x6",
+      "start_utc": "2026-12-25T08:07:23Z",
+      "end_utc": "2026-12-25T08:09:05Z",
+      "exit_code": 0,
+      "makespan_s": 101.283,
+      "flops_planned": 8,
+      "flops_solved": 8,
+      "flops_per_hour": 284.3513049995471,
+      "per_flop": [
+        {
+          "subgame": "bench-3bp",
+          "flop": "Ac4c2d",
+          "solve_seconds": 17.051,
+          "peak_rss_bytes": 426295296,
+          "threads": 6
+        },
+        {
+          "subgame": "bench-3bp",
+          "flop": "Ac7d4h",
+          "solve_seconds": 28.215,
+          "peak_rss_bytes": 678674432,
+          "threads": 6
+        },
+        {
+          "subgame": "bench-3bp",
+          "flop": "Ac9c8d",
+          "solve_seconds": 17.002,
+          "peak_rss_bytes": 399966208,
+          "threads": 6
+        },
+        {
+          "subgame": "bench-3bp",
+          "flop": "AcQcTd",
+          "solve_seconds": 15.671,
+          "peak_rss_bytes": 373473280,
+          "threads": 6
+        },
+        {
+          "subgame": "bench-3bp",
+          "flop": "AcQd5h",
+          "solve_seconds": 27.826,
+          "peak_rss_bytes": 635830272,
+          "threads": 6
+        },
+        {
+          "subgame": "bench-3bp",
+          "flop": "Kc9c9d",
+          "solve_seconds": 27.599,
+          "peak_rss_bytes": 405946368,
+          "threads": 6
+        },
+        {
+          "subgame": "bench-3bp",
+          "flop": "Kc9d9h",
+          "solve_seconds": 23.928,
+          "peak_rss_bytes": 417529856,
+          "threads": 6
+        },
+        {
+          "subgame": "bench-3bp",
+          "flop": "KcTd5h",
+          "solve_seconds": 23.306,
+          "peak_rss_bytes": 669466624,
+          "threads": 6
+        }
+      ],
+      "peak_rss_bytes_max": 678674432,
+      "load_before": 4.23291015625,
+      "load1_min": 4.23291015625,
+      "load1_mean": 12.462713068181818,
+      "load1_max": 17.68505859375,
+      "swap_used_mib_max": 5865.88,
+      "samples": 11,
+      "swapouts_delta": 0,
+      "contaminated": true,
+      "gate_reason": "load 4.23 never fell below 2.00 in 900s"
+    },
+    {
+      "rep": 0,
+      "arm": "3x4",
+      "workers": 3,
+      "threads": 4,
+      "schema": "bench_20261225t073546z_a_2_3x4",
+      "start_utc": "2026-12-25T08:24:05Z",
+      "end_utc": "2026-12-25T08:25:49Z",
+      "exit_code": 0,
+      "makespan_s": 104.574,
+      "flops_planned": 8,
+      "flops_solved": 8,
+      "flops_per_hour": 275.40247591580965,
+      "per_flop": [
+        {
+          "subgame": "bench-3bp",
+          "flop": "Ac4c2d",
+          "solve_seconds": 25.502,
+          "peak_rss_bytes": 426311680,
+          "threads": 4
+        },
+        {
+          "subgame": "bench-3bp",
+          "flop": "Ac7d4h",
+          "solve_seconds": 42.368,
+          "peak_rss_bytes": 678051840,
+          "threads": 4
+        },
+        {
+          "subgame": "bench-3bp",
+          "flop": "Ac9c8d",
+          "solve_seconds": 25.021,
+          "peak_rss_bytes": 399278080,
+          "threads": 4
+        },
+        {
+          "subgame": "bench-3bp",
+          "flop": "AcQcTd",
+          "solve_seconds": 23.751,
+          "peak_rss_bytes": 372932608,
+          "threads": 4
+        },
+        {
+          "subgame": "bench-3bp",
+          "flop": "AcQd5h",
+          "solve_seconds": 42.335,
+          "peak_rss_bytes": 634929152,
+          "threads": 4
+        },
+        {
+          "subgame": "bench-3bp",
+          "flop": "Kc9c9d",
+          "solve_seconds": 41.226,
+          "peak_rss_bytes": 405176320,
+          "threads": 4
+        },
+        {
+          "subgame": "bench-3bp",
+          "flop": "Kc9d9h",
+          "solve_seconds": 35.054,
+          "peak_rss_bytes": 416759808,
+          "threads": 4
+        },
+        {
+          "subgame": "bench-3bp",
+          "flop": "KcTd5h",
+          "solve_seconds": 37.829,
+          "peak_rss_bytes": 668925952,
+          "threads": 4
+        }
+      ],
+      "peak_rss_bytes_max": 678051840,
+      "load_before": 4.39111328125,
+      "load1_min": 4.39111328125,
+      "load1_mean": 15.461780894886363,
+      "load1_max": 22.98193359375,
+      "swap_used_mib_max": 5865.88,
+      "samples": 11,
+      "swapouts_delta": 0,
+      "contaminated": true,
+      "gate_reason": "load 4.39 never fell below 2.00 in 900s"
+    },
+    {
+      "rep": 0,
+      "arm": "4x3",
+      "workers": 4,
+      "threads": 3,
+      "schema": "bench_20261225t073546z_a_3_4x3",
+      "start_utc": "2026-12-25T08:40:50Z",
+      "end_utc": "2026-12-25T08:42:36Z",
+      "exit_code": 0,
+      "makespan_s": 106.674,
+      "flops_planned": 8,
+      "flops_solved": 8,
+      "flops_per_hour": 269.9819396858145,
+      "per_flop": [
+        {
+          "subgame": "bench-3bp",
+          "flop": "Ac4c2d",
+          "solve_seconds": 33.916,
+          "peak_rss_bytes": 425361408,
+          "threads": 3
+        },
+        {
+          "subgame": "bench-3bp",
+          "flop": "Ac7d4h",
+          "solve_seconds": 54.218,
+          "peak_rss_bytes": 677560320,
+          "threads": 3
+        },
+        {
+          "subgame": "bench-3bp",
+          "flop": "Ac9c8d",
+          "solve_seconds": 33.07,
+          "peak_rss_bytes": 398950400,
+          "threads": 3
+        },
+        {
+          "subgame": "bench-3bp",
+          "flop": "AcQcTd",
+          "solve_seconds": 30.959,
+          "peak_rss_bytes": 372572160,
+          "threads": 3
+        },
+        {
+          "subgame": "bench-3bp",
+          "flop": "AcQd5h",
+          "solve_seconds": 56.908,
+          "peak_rss_bytes": 634404864,
+          "threads": 3
+        },
+        {
+          "subgame": "bench-3bp",
+          "flop": "Kc9c9d",
+          "solve_seconds": 50.032,
+          "peak_rss_bytes": 404635648,
+          "threads": 3
+        },
+        {
+          "subgame": "bench-3bp",
+          "flop": "Kc9d9h",
+          "solve_seconds": 38.942,
+          "peak_rss_bytes": 416366592,
+          "threads": 3
+        },
+        {
+          "subgame": "bench-3bp",
+          "flop": "KcTd5h",
+          "solve_seconds": 48.8,
+          "peak_rss_bytes": 668172288,
+          "threads": 3
+        }
+      ],
+      "peak_rss_bytes_max": 677560320,
+      "load_before": 2.74169921875,
+      "load1_min": 2.74169921875,
+      "load1_mean": 11.329057173295455,
+      "load1_max": 16.1044921875,
+      "swap_used_mib_max": 5865.88,
+      "samples": 11,
+      "swapouts_delta": 0,
+      "contaminated": true,
+      "gate_reason": "load 2.74 never fell below 2.00 in 900s"
+    },
+    {
+      "rep": 1,
+      "arm": "2x6",
+      "workers": 2,
+      "threads": 6,
+      "schema": "bench_20261225t073546z_a_4_2x6",
+      "start_utc": "2026-12-25T08:57:37Z",
+      "end_utc": "2026-12-25T08:59:19Z",
+      "exit_code": 0,
+      "makespan_s": 102.326,
+      "flops_planned": 8,
+      "flops_solved": 8,
+      "flops_per_hour": 281.45403516593046,
+      "per_flop": [
+        {
+          "subgame": "bench-3bp",
+          "flop": "Ac4c2d",
+          "solve_seconds": 17.554,
+          "peak_rss_bytes": 426475520,
+          "threads": 6
+        },
+        {
+          "subgame": "bench-3bp",
+          "flop": "Ac7d4h",
+          "solve_seconds": 28.808,
+          "peak_rss_bytes": 678871040,
+          "threads": 6
+        },
+        {
+          "subgame": "bench-3bp",
+          "flop": "Ac9c8d",
+          "solve_seconds": 17.491,
+          "peak_rss_bytes": 400048128,
+          "threads": 6
+        },
+        {
+          "subgame": "bench-3bp",
+          "flop": "AcQcTd",
+          "solve_seconds": 15.844,
+          "peak_rss_bytes": 373571584,
+          "threads": 6
+        },
+        {
+          "subgame": "bench-3bp",
+          "flop": "AcQd5h",
+          "solve_seconds": 27.979,
+          "peak_rss_bytes": 635797504,
+          "threads": 6
+        },
+        {
+          "subgame": "bench-3bp",
+          "flop": "Kc9c9d",
+          "solve_seconds": 27.568,
+          "peak_rss_bytes": 405782528,
+          "threads": 6
+        },
+        {
+          "subgame": "bench-3bp",
+          "flop": "Kc9d9h",
+          "solve_seconds": 23.704,
+          "peak_rss_bytes": 417447936,
+          "threads": 6
+        },
+        {
+          "subgame": "bench-3bp",
+          "flop": "KcTd5h",
+          "solve_seconds": 23.136,
+          "peak_rss_bytes": 669220864,
+          "threads": 6
+        }
+      ],
+      "peak_rss_bytes_max": 678871040,
+      "load_before": 5.0048828125,
+      "load1_min": 5.0048828125,
+      "load1_mean": 12.722523082386363,
+      "load1_max": 17.255859375,
+      "swap_used_mib_max": 5865.88,
+      "samples": 11,
+      "swapouts_delta": 0,
+      "contaminated": true,
+      "gate_reason": "load 5.00 never fell below 2.00 in 900s"
+    },
+    {
+      "rep": 1,
+      "arm": "3x4",
+      "workers": 3,
+      "threads": 4,
+      "schema": "bench_20261225t073546z_a_5_3x4",
+      "start_utc": "2026-12-25T09:14:19Z",
+      "end_utc": "2026-12-25T09:16:03Z",
+      "exit_code": 0,
+      "makespan_s": 104.196,
+      "flops_planned": 8,
+      "flops_solved": 8,
+      "flops_per_hour": 276.40216791482914,
+      "per_flop": [
+        {
+          "subgame": "bench-3bp",
+          "flop": "Ac4c2d",
+          "solve_seconds": 25.638,
+          "peak_rss_bytes": 425803776,
+          "threads": 4
+        },
+        {
+          "subgame": "bench-3bp",
+          "flop": "Ac7d4h",
+          "solve_seconds": 42.044,
+          "peak_rss_bytes": 678117376,
+          "threads": 4
+        },
+        {
+          "subgame": "bench-3bp",
+          "flop": "Ac9c8d",
+          "solve_seconds": 24.817,
+          "peak_rss_bytes": 399376384,
+          "threads": 4
+        },
+        {
+          "subgame": "bench-3bp",
+          "flop": "AcQcTd",
+          "solve_seconds": 23.605,
+          "peak_rss_bytes": 372883456,
+          "threads": 4
+        },
+        {
+          "subgame": "bench-3bp",
+          "flop": "AcQd5h",
+          "solve_seconds": 42.357,
+          "peak_rss_bytes": 634896384,
+          "threads": 4
+        },
+        {
+          "subgame": "bench-3bp",
+          "flop": "Kc9c9d",
+          "solve_seconds": 41.259,
+          "peak_rss_bytes": 405192704,
+          "threads": 4
+        },
+        {
+          "subgame": "bench-3bp",
+          "flop": "Kc9d9h",
+          "solve_seconds": 35.116,
+          "peak_rss_bytes": 416841728,
+          "threads": 4
+        },
+        {
+          "subgame": "bench-3bp",
+          "flop": "KcTd5h",
+          "solve_seconds": 38.094,
+          "peak_rss_bytes": 668663808,
+          "threads": 4
+        }
+      ],
+      "peak_rss_bytes_max": 678117376,
+      "load_before": 4.98876953125,
+      "load1_min": 4.98876953125,
+      "load1_mean": 15.696999289772727,
+      "load1_max": 23.69287109375,
+      "swap_used_mib_max": 5865.88,
+      "samples": 11,
+      "swapouts_delta": 0,
+      "contaminated": true,
+      "gate_reason": "load 4.99 never fell below 2.00 in 900s"
+    },
+    {
+      "rep": 1,
+      "arm": "4x3",
+      "workers": 4,
+      "threads": 3,
+      "schema": "bench_20261225t073546z_a_6_4x3",
+      "start_utc": "2026-12-25T09:31:03Z",
+      "end_utc": "2026-12-25T09:32:53Z",
+      "exit_code": 0,
+      "makespan_s": 109.137,
+      "flops_planned": 8,
+      "flops_solved": 8,
+      "flops_per_hour": 263.88814431350477,
+      "per_flop": [
+        {
+          "subgame": "bench-3bp",
+          "flop": "Ac4c2d",
+          "solve_seconds": 35.008,
+          "peak_rss_bytes": 425410560,
+          "threads": 3
+        },
+        {
+          "subgame": "bench-3bp",
+          "flop": "Ac7d4h",
+          "solve_seconds": 55.24,
+          "peak_rss_bytes": 677642240,
+          "threads": 3
+        },
+        {
+          "subgame": "bench-3bp",
+          "flop": "Ac9c8d",
+          "solve_seconds": 34.326,
+          "peak_rss_bytes": 398786560,
+          "threads": 3
+        },
+        {
+          "subgame": "bench-3bp",
+          "flop": "AcQcTd",
+          "solve_seconds": 32.747,
+          "peak_rss_bytes": 372490240,
+          "threads": 3
+        },
+        {
+          "subgame": "bench-3bp",
+          "flop": "AcQd5h",
+          "solve_seconds": 58.825,
+          "peak_rss_bytes": 634355712,
+          "threads": 3
+        },
+        {
+          "subgame": "bench-3bp",
+          "flop": "Kc9c9d",
+          "solve_seconds": 51.762,
+          "peak_rss_bytes": 404602880,
+          "threads": 3
+        },
+        {
+          "subgame": "bench-3bp",
+          "flop": "Kc9d9h",
+          "solve_seconds": 40.592,
+          "peak_rss_bytes": 416841728,
+          "threads": 3
+        },
+        {
+          "subgame": "bench-3bp",
+          "flop": "KcTd5h",
+          "solve_seconds": 49.81,
+          "peak_rss_bytes": 668090368,
+          "threads": 3
+        }
+      ],
+      "peak_rss_bytes_max": 677642240,
+      "load_before": 4.08203125,
+      "load1_min": 4.08203125,
+      "load1_mean": 19.97793856534091,
+      "load1_max": 29.20361328125,
+      "swap_used_mib_max": 5865.88,
+      "samples": 11,
+      "swapouts_delta": 0,
+      "contaminated": true,
+      "gate_reason": "load 4.08 never fell below 2.00 in 900s"
+    },
+    {
+      "rep": 1,
+      "arm": "1x12",
+      "workers": 1,
+      "threads": 12,
+      "schema": "bench_20261225t073546z_a_7_1x12",
+      "start_utc": "2026-12-25T09:47:53Z",
+      "end_utc": "2026-12-25T09:49:27Z",
+      "exit_code": 0,
+      "makespan_s": 94.131,
+      "flops_planned": 8,
+      "flops_solved": 8,
+      "flops_per_hour": 305.95734879099524,
+      "per_flop": [
+        {
+          "subgame": "bench-3bp",
+          "flop": "Ac4c2d",
+          "solve_seconds": 8.435,
+          "peak_rss_bytes": 427278336,
+          "threads": 12
+        },
+        {
+          "subgame": "bench-3bp",
+          "flop": "Ac7d4h",
+          "solve_seconds": 14.089,
+          "peak_rss_bytes": 679690240,
+          "threads": 12
+        },
+        {
+          "subgame": "bench-3bp",
+          "flop": "Ac9c8d",
+          "solve_seconds": 8.502,
+          "peak_rss_bytes": 400834560,
+          "threads": 12
+        },
+        {
+          "subgame": "bench-3bp",
+          "flop": "AcQcTd",
+          "solve_seconds": 7.682,
+          "peak_rss_bytes": 374308864,
+          "threads": 12
+        },
+        {
+          "subgame": "bench-3bp",
+          "flop": "AcQd5h",
+          "solve_seconds": 13.771,
+          "peak_rss_bytes": 636452864,
+          "threads": 12
+        },
+        {
+          "subgame": "bench-3bp",
+          "flop": "Kc9c9d",
+          "solve_seconds": 13.482,
+          "peak_rss_bytes": 406716416,
+          "threads": 12
+        },
+        {
+          "subgame": "bench-3bp",
+          "flop": "Kc9d9h",
+          "solve_seconds": 11.712,
+          "peak_rss_bytes": 418201600,
+          "threads": 12
+        },
+        {
+          "subgame": "bench-3bp",
+          "flop": "KcTd5h",
+          "solve_seconds": 16.138,
+          "peak_rss_bytes": 670793728,
+          "threads": 12
+        }
+      ],
+      "peak_rss_bytes_max": 679690240,
+      "load_before": 2.9716796875,
+      "load1_min": 2.9716796875,
+      "load1_mean": 11.869921875,
+      "load1_max": 16.67578125,
+      "swap_used_mib_max": 5865.88,
+      "samples": 10,
+      "swapouts_delta": 0,
+      "contaminated": true,
+      "gate_reason": "load 2.97 never fell below 2.00 in 900s"
+    },
+    {
+      "rep": 2,
+      "arm": "3x4",
+      "workers": 3,
+      "threads": 4,
+      "schema": "bench_20261225t073546z_a_8_3x4",
+      "start_utc": "2026-12-25T10:04:27Z",
+      "end_utc": "2026-12-25T10:06:11Z",
+      "exit_code": 0,
+      "makespan_s": 104.24,
+      "flops_planned": 8,
+      "flops_solved": 8,
+      "flops_per_hour": 276.2846301876551,
+      "per_flop": [
+        {
+          "subgame": "bench-3bp",
+          "flop": "Ac4c2d",
+          "solve_seconds": 25.319,
+          "peak_rss_bytes": 425885696,
+          "threads": 4
+        },
+        {
+          "subgame": "bench-3bp",
+          "flop": "Ac7d4h",
+          "solve_seconds": 42.099,
+          "peak_rss_bytes": 678313984,
+          "threads": 4
+        },
+        {
+          "subgame": "bench-3bp",
+          "flop": "Ac9c8d",
+          "solve_seconds": 24.829,
+          "peak_rss_bytes": 399130624,
+          "threads": 4
+        },
+        {
+          "subgame": "bench-3bp",
+          "flop": "AcQcTd",
+          "solve_seconds": 23.412,
+          "peak_rss_bytes": 373194752,
+          "threads": 4
+        },
+        {
+          "subgame": "bench-3bp",
+          "flop": "AcQd5h",
+          "solve_seconds": 42.218,
+          "peak_rss_bytes": 634470400,
+          "threads": 4
+        },
+        {
+          "subgame": "bench-3bp",
+          "flop": "Kc9c9d",
+          "solve_seconds": 41.244,
+          "peak_rss_bytes": 405307392,
+          "threads": 4
+        },
+        {
+          "subgame": "bench-3bp",
+          "flop": "Kc9d9h",
+          "solve_seconds": 35.071,
+          "peak_rss_bytes": 416612352,
+          "threads": 4
+        },
+        {
+          "subgame": "bench-3bp",
+          "flop": "KcTd5h",
+          "solve_seconds": 37.867,
+          "peak_rss_bytes": 668467200,
+          "threads": 4
+        }
+      ],
+      "peak_rss_bytes_max": 678313984,
+      "load_before": 4.76171875,
+      "load1_min": 4.76171875,
+      "load1_mean": 14.914328835227273,
+      "load1_max": 23.93212890625,
+      "swap_used_mib_max": 5865.88,
+      "samples": 11,
+      "swapouts_delta": 0,
+      "contaminated": true,
+      "gate_reason": "load 4.76 never fell below 2.00 in 900s"
+    },
+    {
+      "rep": 2,
+      "arm": "4x3",
+      "workers": 4,
+      "threads": 3,
+      "schema": "bench_20261225t073546z_a_9_4x3",
+      "start_utc": "2026-12-25T10:21:12Z",
+      "end_utc": "2026-12-25T10:23:00Z",
+      "exit_code": 0,
+      "makespan_s": 108.364,
+      "flops_planned": 8,
+      "flops_solved": 8,
+      "flops_per_hour": 265.77099247957796,
+      "per_flop": [
+        {
+          "subgame": "bench-3bp",
+          "flop": "Ac4c2d",
+          "solve_seconds": 34.5,
+          "peak_rss_bytes": 425312256,
+          "threads": 3
+        },
+        {
+          "subgame": "bench-3bp",
+          "flop": "Ac7d4h",
+          "solve_seconds": 55.144,
+          "peak_rss_bytes": 677658624,
+          "threads": 3
+        },
+        {
+          "subgame": "bench-3bp",
+          "flop": "Ac9c8d",
+          "solve_seconds": 34.196,
+          "peak_rss_bytes": 398786560,
+          "threads": 3
+        },
+        {
+          "subgame": "bench-3bp",
+          "flop": "AcQcTd",
+          "solve_seconds": 31.953,
+          "peak_rss_bytes": 372523008,
+          "threads": 3
+        },
+        {
+          "subgame": "bench-3bp",
+          "flop": "AcQd5h",
+          "solve_seconds": 57.977,
+          "peak_rss_bytes": 634241024,
+          "threads": 3
+        },
+        {
+          "subgame": "bench-3bp",
+          "flop": "Kc9c9d",
+          "solve_seconds": 50.986,
+          "peak_rss_bytes": 404865024,
+          "threads": 3
+        },
+        {
+          "subgame": "bench-3bp",
+          "flop": "Kc9d9h",
+          "solve_seconds": 39.552,
+          "peak_rss_bytes": 416382976,
+          "threads": 3
+        },
+        {
+          "subgame": "bench-3bp",
+          "flop": "KcTd5h",
+          "solve_seconds": 49.412,
+          "peak_rss_bytes": 668565504,
+          "threads": 3
+        }
+      ],
+      "peak_rss_bytes_max": 677658624,
+      "load_before": 3.63671875,
+      "load1_min": 3.63671875,
+      "load1_mean": 11.474564985795455,
+      "load1_max": 15.65380859375,
+      "swap_used_mib_max": 5865.88,
+      "samples": 11,
+      "swapouts_delta": 0,
+      "contaminated": true,
+      "gate_reason": "load 3.64 never fell below 2.00 in 900s"
+    },
+    {
+      "rep": 2,
+      "arm": "1x12",
+      "workers": 1,
+      "threads": 12,
+      "schema": "bench_20261225t073546z_a_10_1x12",
+      "start_utc": "2026-12-25T10:53:03Z",
+      "end_utc": "2026-12-25T13:38:02Z",
+      "exit_code": 0,
+      "makespan_s": 264.509,
+      "flops_planned": 8,
+      "flops_solved": 8,
+      "flops_per_hour": 108.88107162013753,
+      "per_flop": [
+        {
+          "subgame": "bench-3bp",
+          "flop": "Ac4c2d",
+          "solve_seconds": 23.361,
+          "peak_rss_bytes": 428883968,
+          "threads": 12
+        },
+        {
+          "subgame": "bench-3bp",
+          "flop": "Ac7d4h",
+          "solve_seconds": 27.07,
+          "peak_rss_bytes": 680230912,
+          "threads": 12
+        },
+        {
+          "subgame": "bench-3bp",
+          "flop": "Ac9c8d",
+          "solve_seconds": 39.216,
+          "peak_rss_bytes": 402554880,
+          "threads": 12
+        },
+        {
+          "subgame": "bench-3bp",
+          "flop": "AcQcTd",
+          "solve_seconds": 23.04,
+          "peak_rss_bytes": 375668736,
+          "threads": 12
+        },
+        {
+          "subgame": "bench-3bp",
+          "flop": "AcQd5h",
+          "solve_seconds": 36.725,
+          "peak_rss_bytes": 638435328,
+          "threads": 12
+        },
+        {
+          "subgame": "bench-3bp",
+          "flop": "Kc9c9d",
+          "solve_seconds": 57.679,
+          "peak_rss_bytes": 408453120,
+          "threads": 12
+        },
+        {
+          "subgame": "bench-3bp",
+          "flop": "Kc9d9h",
+          "solve_seconds": 22.686,
+          "peak_rss_bytes": 418643968,
+          "threads": 12
+        },
+        {
+          "subgame": "bench-3bp",
+          "flop": "KcTd5h",
+          "solve_seconds": 34.303,
+          "peak_rss_bytes": 672382976,
+          "threads": 12
+        }
+      ],
+      "peak_rss_bytes_max": 680230912,
+      "load_before": 4.80859375,
+      "load1_min": 4.80859375,
+      "load1_mean": 115.23482711226852,
+      "load1_max": 183.1171875,
+      "swap_used_mib_max": 5865.88,
+      "samples": 27,
+      "swapouts_delta": 0,
+      "contaminated": true,
+      "gate_reason": "load 4.81 never fell below 2.00 in 900s"
+    },
+    {
+      "rep": 2,
+      "arm": "2x6",
+      "workers": 2,
+      "threads": 6,
+      "schema": "bench_20261225t073546z_a_11_2x6",
+      "start_utc": "2026-12-25T17:41:07Z",
+      "end_utc": "2026-12-25T17:53:56Z",
+      "exit_code": 0,
+      "makespan_s": 204.881,
+      "flops_planned": 8,
+      "flops_solved": 8,
+      "flops_per_hour": 140.56972654339117,
+      "per_flop": [
+        {
+          "subgame": "bench-3bp",
+          "flop": "Ac4c2d",
+          "solve_seconds": 17.269,
+          "peak_rss_bytes": 426229760,
+          "threads": 6
+        },
+        {
+          "subgame": "bench-3bp",
+          "flop": "Ac7d4h",
+          "solve_seconds": 40.444,
+          "peak_rss_bytes": 679837696,
+          "threads": 6
+        },
+        {
+          "subgame": "bench-3bp",
+          "flop": "Ac9c8d",
+          "solve_seconds": 44.2,
+          "peak_rss_bytes": 400637952,
+          "threads": 6
+        },
+        {
+          "subgame": "bench-3bp",
+          "flop": "AcQcTd",
+          "solve_seconds": 61.492,
+          "peak_rss_bytes": 374259712,
+          "threads": 6
+        },
+        {
+          "subgame": "bench-3bp",
+          "flop": "AcQd5h",
+          "solve_seconds": 84.912,
+          "peak_rss_bytes": 636960768,
+          "threads": 6
+        },
+        {
+          "subgame": "bench-3bp",
+          "flop": "Kc9c9d",
+          "solve_seconds": 25.496,
+          "peak_rss_bytes": 406241280,
+          "threads": 6
+        },
+        {
+          "subgame": "bench-3bp",
+          "flop": "Kc9d9h",
+          "solve_seconds": 21.662,
+          "peak_rss_bytes": 417513472,
+          "threads": 6
+        },
+        {
+          "subgame": "bench-3bp",
+          "flop": "KcTd5h",
+          "solve_seconds": 22.366,
+          "peak_rss_bytes": 669237248,
+          "threads": 6
+        }
+      ],
+      "peak_rss_bytes_max": 679837696,
+      "load_before": 4.525390625,
+      "load1_min": 4.525390625,
+      "load1_mean": 92.68284970238095,
+      "load1_max": 144.62548828125,
+      "swap_used_mib_max": 5857.88,
+      "samples": 21,
+      "swapouts_delta": 0,
+      "contaminated": true,
+      "gate_reason": "load 4.53 never fell below 2.00 in 900s"
+    }
+  ],
+  "summary": [
+    {
+      "arm": "1x12",
+      "runs": 3,
+      "clean_runs": 0,
+      "contaminated_runs": 3,
+      "flops_per_hour_mean": null,
+      "flops_per_hour_stdev": null,
+      "makespan_s_mean": null,
+      "makespan_s_stdev": null,
+      "peak_rss_bytes_max": 680230912,
+      "swapouts_delta_max": 0
+    },
+    {
+      "arm": "2x6",
+      "runs": 3,
+      "clean_runs": 0,
+      "contaminated_runs": 3,
+      "flops_per_hour_mean": null,
+      "flops_per_hour_stdev": null,
+      "makespan_s_mean": null,
+      "makespan_s_stdev": null,
+      "peak_rss_bytes_max": 679837696,
+      "swapouts_delta_max": 0
+    },
+    {
+      "arm": "3x4",
+      "runs": 3,
+      "clean_runs": 0,
+      "contaminated_runs": 3,
+      "flops_per_hour_mean": null,
+      "flops_per_hour_stdev": null,
+      "makespan_s_mean": null,
+      "makespan_s_stdev": null,
+      "peak_rss_bytes_max": 678313984,
+      "swapouts_delta_max": 0
+    },
+    {
+      "arm": "4x3",
+      "runs": 3,
+      "clean_runs": 0,
+      "contaminated_runs": 3,
+      "flops_per_hour_mean": null,
+      "flops_per_hour_stdev": null,
+      "makespan_s_mean": null,
+      "makespan_s_stdev": null,
+      "peak_rss_bytes_max": 677658624,
+      "swapouts_delta_max": 0
+    }
+  ]
+}

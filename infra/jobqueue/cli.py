@@ -10,10 +10,14 @@ The queue database comes from ``--dsn`` or ``JOBQUEUE_DSN``. It is a small
 Postgres beside the workers -- never the app's production database. Hosts
 that look like Supabase are refused outright. ``DATABASE_URL`` is never read.
 
-``work`` starts as many worker processes as this machine's RAM allows
-(``--workers auto``, the default) and gives each solve ``cores / workers``
-solver threads via ``RAYON_NUM_THREADS``. It prints the decision as one
-``concurrency:`` line before starting. See PARALLELISM.md (issue #4).
+``work`` starts ONE worker by default, and that solve gets every core
+(``RAYON_NUM_THREADS = cores``). The 2026-12-25 measurement found that one
+12-thread solve beats several smaller concurrent ones on the 12-core Mac
+(solver/PROFILING.md §8). ``--workers auto`` runs the RAM-derived MAXIMUM
+instead, each solve with ``cores / workers`` threads; it only pays off on a
+workload whose single solve stops scaling across cores. ``work`` prints its
+decision as one ``concurrency:`` line before starting. See PARALLELISM.md
+(issue #4).
 
 See EXPLAINER.md for what each command does and why.
 """
@@ -347,15 +351,19 @@ def build_parser() -> argparse.ArgumentParser:
 
     w = sub.add_parser(
         "work",
-        help="run worker processes on this machine (as many as RAM allows by default)",
+        help="run worker processes on this machine (default: 1 worker using every core)",
         description="Run worker processes. Sizes are in GiB (2^30 bytes). Each worker runs one solve at a "
-                    "time; --workers auto runs max(1, floor((RAM - reserve) / per-solve size)) of them and "
-                    "gives each solve cores / workers threads via RAYON_NUM_THREADS. Precedence for every "
-                    "knob: flag, then environment variable, then detected value. See PARALLELISM.md.",
+                    "time with cores / workers threads via RAYON_NUM_THREADS. The default is 1 worker using "
+                    "every core: measured faster than several concurrent solves on the 12-core Mac "
+                    "(solver/PROFILING.md section 8). --workers auto runs the RAM-derived maximum, "
+                    "max(1, floor((RAM - reserve) / per-solve size)). Precedence for every knob: flag, then "
+                    "environment variable, then detected value. See PARALLELISM.md.",
     )
     db(w)
-    w.add_argument("--workers", type=_workers_arg, default="auto",
-                   help="'auto' (default: as many as RAM allows) or a number; more than RAM allows is an error")
+    w.add_argument("--workers", type=_workers_arg, default=1,
+                   help="a number (default 1: one solve with every core, the measured fastest; "
+                        "solver/PROFILING.md section 8) or 'auto' (the maximum RAM allows; only worth it "
+                        "when one solve stops scaling across cores). More than RAM allows is an error")
     w.add_argument("--threads-per-worker", type=int, default=None, metavar="N",
                    help="solver threads per solve (RAYON_NUM_THREADS); default cores / workers "
                         "(env JOBQUEUE_THREADS_PER_WORKER)")

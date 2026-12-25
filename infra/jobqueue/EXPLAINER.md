@@ -263,17 +263,18 @@ does not, which would invalidate finished batches for no reason.
 
 ### 3.8 How parallelism maps to cores and machines
 
-**One worker runs one solve at a time, and a machine runs as many workers as
-its RAM allows** (issue #4). The solver is already parallel inside one solve,
-but at 12 threads it wastes about a third of the extra cores. Several smaller
-solves keep the cores busier. Each solve needs about 11 GiB, so `work`
-computes `max(1, floor((RAM - 8 GiB reserve) / 11.2 GiB))` workers and gives
-each solve `cores / workers` threads through `RAYON_NUM_THREADS`. On the
-48 GiB Mac that is 3 workers × 4 threads. A 16 GiB machine still runs 1.
-Asking for more workers than RAM allows is an error, not a warning.
+**One worker runs one solve at a time. By default a machine runs one worker,
+and that solve uses every core** (issue #4). The idea behind #4 was that
+several smaller solves would keep the cores busier than one 12-thread solve.
+Measured on 2026-12-25, they didn't: 2×6, 3×4 and 4×3 were 6–12% slower than
+1×12 on the 12-core Mac (`solver/PROFILING.md` §8). `--workers auto` still
+runs the most that fit in RAM, `max(1, floor((RAM - 8 GiB reserve) / 11.2 GiB))`,
+with `cores / workers` threads each (3 × 4 on the 48 GiB Mac). Keep it for
+workloads where concurrency has been measured to help. Asking for more
+workers than RAM allows is an error, not a warning.
 
-More machines still add capacity on top: each one runs its own RAM-capped
-number of workers against the same queue, or one Kubernetes pod per solve
+More machines still add capacity on top: each one runs its own worker
+against the same queue, or one Kubernetes pod per solve
 (#7 owns that deployment).
 
 The thread count is never part of a job's identity, because the output is
@@ -335,7 +336,7 @@ Build the solver once (`cd solver && cargo build --release`), then:
 .venv/bin/python -m infra.jobqueue enqueue \
     --subgames solver/subgames-m87f-priority solver/subgames-m87f --flops solver/flops.txt
 
-# 2. Run workers on this machine: as many as RAM allows (it prints the decision).
+# 2. Run a worker on this machine: 1 solve at a time using every core (it prints the decision).
 #    Use a FRESH output folder per solver version (never solver/ev-strat or solver/ev).
 caffeinate -i .venv/bin/python -m infra.jobqueue work \
     --binary solver/target/release/root-ev --out /data/ev-out-<version> --until-drained
@@ -354,8 +355,9 @@ On a Mac, `caffeinate -i` stops sleep from pausing the batch. Ctrl-C stops
 the workers. Any job in flight is abandoned and retried later (one try used).
 On Kubernetes, `SIGTERM` makes a worker stop after its current job.
 
-Useful options for `work`: `--workers auto|N` (default `auto`, capped by
-RAM), `--threads-per-worker`, `--solve-gb`, `--reserve-gb` (see
+Useful options for `work`: `--workers N|auto` (default `1`, one solve using
+every core, which measured fastest, see `solver/PROFILING.md` §8; `auto` is
+the most RAM allows), `--threads-per-worker`, `--solve-gb`, `--reserve-gb` (see
 [`PARALLELISM.md`](PARALLELISM.md) §6), `--visibility` (lease length, default 120 s),
 `--heartbeat` (default 30 s; must be at most half the lease),
 `--solve-timeout` (default 3600 s), `--max-attempts` (default 5).

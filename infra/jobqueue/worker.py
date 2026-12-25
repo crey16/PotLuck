@@ -2,10 +2,12 @@
 
 See the lifecycle diagram in DESIGN.md. A worker holds at most ONE lease and
 runs one solve at a time. Concurrency comes from running several worker
-processes: ``work --workers auto`` starts as many as the machine's RAM allows
-(about 11.2 GB per full-range solve) and gives each solve ``cores / workers``
-threads through ``RAYON_NUM_THREADS`` (issue #4, PARALLELISM.md). More
-machines or pods still add capacity on top of that.
+processes: ``work`` starts one by default (its solve uses every core), and
+``work --workers auto`` starts as many as the machine's RAM allows (about
+11.2 GB per full-range solve), each solve with ``cores / workers`` threads
+through ``RAYON_NUM_THREADS`` (issue #4, PARALLELISM.md; the measurement that
+picked the default is in solver/PROFILING.md §8). More machines or pods
+still add capacity on top of that.
 
 Ordering rule: WRITE DURABLY, THEN ACK. Acking first could lose a result if
 the process died before the write; writing first can at worst redo one solve,

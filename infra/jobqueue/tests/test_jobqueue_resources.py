@@ -178,6 +178,14 @@ def test_summary_line():
     )
 
 
+def test_summary_line_names_the_ram_cap_when_running_fewer_workers_than_it():
+    line = plan_concurrency(48 * GIB, 12, workers=1).summary()
+    assert line == (
+        "concurrency: 1 workers x 12 threads; RAM would allow up to 3 "
+        "((RAM 48.0 GiB - reserve 8.0 GiB) / 11.2 GiB per solve, --workers auto); 12 cores"
+    )
+
+
 # --- cgroup v2 limits on the process's own cgroup (bare Linux under systemd) -------
 
 
