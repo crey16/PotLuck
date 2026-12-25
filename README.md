@@ -150,8 +150,15 @@ default** ([`lib/play/coachLive.ts`](lib/play/coachLive.ts)). Across both:
   configured, is down or is too slow, the coach does not appear. Production
   on Vercel has no `ENGINE_URL` today, so the coach is off there.
 - **Model text is labelled "AI-written"** ([`lib/play/coach.ts`](lib/play/coach.ts)).
+- **Local only so far.** The engine runs on a development machine, the
+  cache table (migration 0017) is applied to the local stack only, and
+  hosting is undecided. The end-to-end check, with the engine up, stopped,
+  restarted and unconfigured, is
+  [`scripts/coach-e2e/`](scripts/coach-e2e/README.md).
 - **No accuracy numbers yet.** The coach evaluation
   ([#61](https://github.com/crey16/PotLuck/issues/61)) isn't done.
+
+The whole coach in plain English: [`api/coach/EXPLAINER.md`](api/coach/EXPLAINER.md).
 
 ## Measured results
 
@@ -259,7 +266,7 @@ including its caveats. Each arm is a single run, in the same environment as
 | `infra/` | The solver job queue (`infra/jobqueue/`) and the `/api/metrics` contract |
 | `deploy/` | Kubernetes manifests (`deploy/k8s/`) and Prometheus/Grafana config (`deploy/observability/`) |
 | `loadtest/` | k6 scenarios, the measurement harness and committed results |
-| `scripts/` | Build helpers, the local Supabase stack (`scripts/localdb/`) and the home-game importer |
+| `scripts/` | Build helpers, the local Supabase stack (`scripts/localdb/`), the coach end-to-end run (`scripts/coach-e2e/`) and the home-game importer |
 | `public/` | Static assets, PWA icons and the service worker |
 | `docker/` | `api.Dockerfile` and `web.Dockerfile` |
 | `.github/` | CI workflows |
@@ -285,6 +292,20 @@ targets and refuses a production host before it makes any network call.
 and `npm run localdb:down` stops the stack. Details are in
 [`scripts/localdb/README.md`](scripts/localdb/README.md).
 
+**The coach, optionally.** Start the owner's inference engine from its own
+checkout, then export the two variables for one `dev:local` run. They never
+go in `.env.localdev`: `dev.sh` refuses to start if they are there.
+
+```sh
+# in ~/code/inference-engine
+ENGINE_API_KEY=<key> ./build/engine serve models/smollm2-1.7b-instruct-q8 --port 8090 --api-key-env ENGINE_API_KEY
+# in PotLuck
+ENGINE_URL=http://127.0.0.1:8090 ENGINE_API_KEY=<key> npm run dev:local
+```
+
+See [`api/coach/EXPLAINER.md`](api/coach/EXPLAINER.md) and
+[`scripts/coach-e2e/README.md`](scripts/coach-e2e/README.md).
+
 **Against a real Supabase project.** Copy `.env.example` to `.env.local`, fill
 it in and run `npm run dev:all` (Next.js and uvicorn together). If
 `.env.local` points at production, this writes production rows. The
@@ -296,8 +317,14 @@ variables in `.env.example`:
 - `DIRECT_URL`: the direct connection, for migrations only
 - `NEXT_PUBLIC_SITE_URL`, `CONTENT_VERSION`
 
-Optional, and not in `.env.example`: `METRICS_TOKEN` enables `/api/metrics`,
-and `ENGINE_URL` / `ENGINE_API_KEY` enable the coach.
+Optional: `METRICS_TOKEN` (not in `.env.example`) enables `/api/metrics`.
+The coach's variables are in `.env.example`, commented out, all server only:
+
+- `ENGINE_URL`: the inference engine, e.g. `http://127.0.0.1:8090`. Unset
+  means the coach is hidden, which is production today
+- `ENGINE_API_KEY`: the engine's Bearer key, never logged
+- `ENGINE_MODEL`: optional cache label (default `smollm2-1.7b-instruct-q8`);
+  change it when the model changes
 
 Two local traps worth knowing:
 
@@ -330,7 +357,13 @@ npx tsx --test lib/poker/*.test.ts         # the poker-engine regression suite
 .venv/bin/python -m pytest infra/jobqueue -q   # job queue; Postgres cases skip without JOBQUEUE_TEST_DSN
 (cd solver && cargo test --locked)         # compiles the offline solver crate
 npm run test:localdb                       # local-stack guard and migration tests; no Docker needed
+npm run test:coach-e2e                     # the coach E2E's guards and helpers; no Docker, engine or browser
 ```
+
+The coach's tests need no engine: they run against a fake one
+(`api/coach/testing.py`). The coach end-to-end run
+([`scripts/coach-e2e/`](scripts/coach-e2e/README.md)) needs the real engine,
+Docker and Chrome, so it is run by hand and is not in CI.
 
 GitHub Actions workflows:
 
@@ -383,6 +416,10 @@ the engine is wrong, not the test.
   binaries run offline on a development machine and never ship to
   production. What ships is their
   exported data: the committed solve pack in `solver/pack/`.
+- **The coach's inference engine is the repository owner's own,
+  separately developed project.** It lives in its own repository, has no
+  poker logic, and PotLuck only calls it over HTTP. It is not part of this
+  repository and does not ship to production.
 - **Everything else was built by AI coding agents** under the repository
   owner's direction and reviewed through CI. That covers the web app, the
   API, the database schema, the solver glue, the job queue and its
