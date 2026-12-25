@@ -13,7 +13,7 @@ removed most invented reasons, but it is not shipped; that file explains why.
 
 | file | what |
 |---|---|
-| `eval-set.json` | the 30 committed cases (self-contained; see below) |
+| `eval-set.json` | the 60 committed cases: #61's 30 plus #78's 30-case fresh holdout (see below) |
 | `build_eval_set.py` | builds `eval-set.json` from the #44 fixture (`--check` to verify) |
 | `seed_db.py` | seeds the cases into the local DB through the real play API, as player2 |
 | `serve-api.sh` | runs the API for the eval: loopback engine, no `--reload`, coach log to `.local/` |
@@ -40,6 +40,13 @@ them the best option and at least 2 not), 3 acceptable (every one the fixture
 has), 6 inaccuracy and 6 blunder. They also cover both hero seats, hands
 facing a bet and hands not facing one, at least 4 flops and at least 5 hand
 classes. 12 cases are **holdout** and 18 are **tune**.
+
+**Fresh holdout (#78).** Both of #61's splits have now been seen. So
+`eval-set.json` also holds 30 `fresh-*` cases in split **`fresh`**:
+- the same quotas, without acceptable (all 3 acceptable options the fixture has are in the #61 set): 6 preflop slots, and 8 per street with 10 correct, 7 inaccuracy and 7 blunder;
+- built with seed 78 on fixture hands that neither the 30 #61 cases nor #61's 200-decision wide sample (seed 200) used.
+
+`build_eval_set.py` writes all 60 cases, and the first 30 stay byte for byte the same. Measure on the fresh split with `run_eval.py --split fresh` (`--split 61` gives the old 30). For the rubric, use `rubric.py export --split fresh`.
 
 Each case stores every step up to and through the target decision. A
 postflop case then continues with the most frequent action at each later
@@ -95,7 +102,9 @@ checkout's `.venv`). Never print `ENGINE_API_KEY`, passwords or tokens.
    the machine is busy; the report records that flag and the load average
    before and after.
 7. **Tune** (outside the window). Run `$PY scripts/coach-eval/diagnose.py --label draft1 --key-file scripts/coach-eval/.local/engine.key`
-   for the tune split only, and add `--wide 200` for the overfitting check.
+   for the tune split only. For the overfitting check, add `--wide 200`. It uses
+   `--wide-seed 78` by default and skips every eval hand and #61's seed-200
+   sample; `--wide-seed 200` reproduces #61's sample.
    Follow the prompt-tuning protocol in the #61 Plan comment. Edit only
    `api/coach/prompt.py`, using local draft versions `coach-prompt:v2-draftN`.
 8. **Bump.** Set `PROMPT_VERSION = "coach-prompt:v2"`, re-pin the two lines

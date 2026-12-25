@@ -26,7 +26,8 @@ Why it is shaped this way:
   always shown next to its margin of error; postflop "correct" allows up to
   0.1bb of loss (``postflop_verdict``), so "correct" is not "best".
 * **Unknown EV is not zero.** When ``facts.ev_known`` is false the message
-  says so and never shows a frequency, a loss, or which option is best.
+  says so and never shows a frequency, a loss, or which option is best, and
+  the final instruction forbids naming any other option (v2, #78).
 * **No preflop frequencies.** The preflop solve is a best response, so its
   100/0 split is an artifact, not a mix (``_preflop_grade`` line 470).
 * **On the turn and river "monotone" means three or more of a suit**
@@ -58,34 +59,42 @@ __all__ = [
     "generation_params",
 ]
 
-PROMPT_VERSION = "coach-prompt:v1"
+PROMPT_VERSION = "coach-prompt:v2"
 
 SYSTEM_PROMPT = (
     "You are the coach in PotLuck, a poker training app. You explain one graded "
-    "decision from the player's practice hand, using only the decision facts you "
-    "are given.\n"
+    "decision from the player's heads-up practice hand (the player and one "
+    "opponent), using only the decision facts you are given.\n"
     "Rules:\n"
-    "- Every number you write must appear in the facts. Do not calculate, "
-    "estimate or convert numbers.\n"
-    "- The verdict is final. Explain it; never contradict it or re-grade the "
-    "decision.\n"
+    "- The player has already acted. Say what they did, in the past tense; never "
+    'tell them what they "should" do.\n'
+    "- Copy every number from the facts, in digits; never calculate or convert.\n"
+    "- The verdict is final. Explain it with the Why line; never contradict it.\n"
+    "- The player's action is the one on the Your action line; never describe a "
+    "different one.\n"
+    "- Add no reasons of your own: no pot odds, bluffs, reads, other players, "
+    "keeping the pot small or seeing more cards.\n"
     "- If the facts say EV is unknown, do not mention EV, big blinds lost, or "
     "which option is better.\n"
-    "- Solver frequencies describe this spot only. Never say a play is always "
-    'right, and never say "GTO says".\n'
-    "- Do not mention cards, hands or actions that are not in the facts.\n"
+    '- Never say a play is always right, and never say "GTO says".\n'
     '- Talk to the player as "you", in plain words. No lists, no headings, no '
     "greeting."
 )
 
 _MODES = ("live", "review")
 
-_INSTRUCTIONS = {
-    "live": "Explain this decision to the player in one or two short sentences.",
-    "review": "Explain this decision to the player in no more than four sentences.",
+# v2 (#78): the final instruction spells out what to say. It names the
+# solver's best option, by its label, only when EV is known, the options are
+# complete and the player's action was not best; every other message forbids
+# naming another option, so an unknown-EV decision is never compared.
+_LENGTH = {
+    "live": "In one or two short sentences",
+    "review": "In no more than four sentences",
 }
+_TELL = "tell the player what they did, the verdict and the reason in the Why line"
 
-_MAX_TOKENS = {"live": 50, "review": 120}
+# Live was 50 tokens in v1: 15 of 90 #61 live replies were cut off there.
+_MAX_TOKENS = {"live": 64, "review": 120}
 _TEMPERATURE = 0.2
 _STOP = ("\n\n", "<|im_end|>", "<|im_start|>", "Decision facts")
 
@@ -238,6 +247,22 @@ def _option_line(facts: DecisionFacts, action: ActionFact) -> str:
     return line
 
 
+def _best_to_name(facts: DecisionFacts, chosen: ActionFact | None) -> list[ActionFact]:
+    if not facts.ev_known or not facts.alternatives_complete or chosen is None or chosen.is_best:
+        return []
+    return [action for action in facts.actions if action.is_best]
+
+
+def _instruction(facts: DecisionFacts, chosen: ActionFact | None, mode: str) -> str:
+    best = _best_to_name(facts, chosen)
+    if not best:
+        return f"{_LENGTH[mode]}, {_TELL}. Do not name any other option."
+    labels = [_label(action) for action in best]
+    names = labels[0] if len(labels) == 1 else ", ".join(labels[:-1]) + " and " + labels[-1]
+    which = "best option was" if len(labels) == 1 else "best options were"
+    return f"{_LENGTH[mode]}, {_TELL}, and that the solver's {which} {names}, not {_label(chosen)}."
+
+
 def _user_message(facts: DecisionFacts, mode: str) -> str:
     lines = ["Decision facts", f"Street: {facts.street}"]
     if facts.board:
@@ -281,7 +306,7 @@ def _user_message(facts: DecisionFacts, mode: str) -> str:
         if facts.ev_known and chosen is not None:
             lines.append(_option_line(facts, chosen))
 
-    lines.extend(("", _INSTRUCTIONS[mode]))
+    lines.extend(("", _instruction(facts, chosen, mode)))
     return "\n".join(lines)
 
 
