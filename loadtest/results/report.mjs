@@ -19,25 +19,11 @@
 
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { basename, dirname, join, resolve } from "node:path";
-
-const argv = process.argv.slice(2);
-function takeFlag(name) {
-  const index = argv.indexOf(`--${name}`);
-  if (index < 0) return undefined;
-  const [, value] = argv.splice(index, 2);
-  return value;
-}
-const OUT = takeFlag("out");
-const TITLE = takeFlag("title");
-const inputs = argv.filter((item) => !item.startsWith("--"));
-if (inputs.length === 0) {
-  console.error("usage: report.mjs <summary.json> [...] [--out dir] [--title text]");
-  process.exit(2);
-}
+import { fileURLToPath } from "node:url";
 
 const STEP_RE = /^(http_req_duration|http_req_failed|http_reqs|iterations)\{scenario:c(\d+)(?:,ep:([a-z_]+))?\}$/;
 
-function parseSummary(path) {
+export function parseSummary(path) {
   const summary = JSON.parse(readFileSync(path, "utf8"));
   const metaPath = path.replace(/\.json$/, ".meta.json");
   const meta = existsSync(metaPath) ? JSON.parse(readFileSync(metaPath, "utf8")) : {};
@@ -87,7 +73,7 @@ function rowCells(row, which, stepS) {
   ];
 }
 
-function table(run, which) {
+export function table(run, which) {
   const unit = run.meta.profile === "rate" ? "Arrival rate (it/s)" : "Concurrent VUs";
   const header = [unit, "Requests", "RPS", "p50 ms", "p95 ms", "p99 ms", "max ms", "Error rate", "Thresholds"];
   const lines = [`| ${header.join(" | ")} |`, `|${header.map(() => "---").join("|")}|`];
@@ -95,7 +81,7 @@ function table(run, which) {
   return lines.join("\n");
 }
 
-function knee(run, which) {
+export function knee(run, which) {
   const first = run.rows.find((row) => {
     const bucket = which === "primary" ? row.primary : row.all;
     return breached(bucket.http_req_duration) || breached(bucket.http_req_failed);
@@ -131,7 +117,7 @@ function escapeXml(text) {
   return String(text).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);
 }
 
-function svg(run, which, title) {
+export function svg(run, which, title) {
   const W = 720;
   const H = 400;
   const M = { top: 56, right: 72, bottom: 56, left: 64 };
@@ -254,21 +240,32 @@ function promql(run) {
   );
 }
 
-const sections = [];
-for (const input of inputs) {
-  const run = parseSummary(resolve(input));
-  const outDir = resolve(OUT || dirname(run.path));
+// RPS is count / step_s. k6's gracefulStop lets in-flight iterations finish
+// for up to 10s after a level's duration, and their requests are counted in
+// that level, so RPS can over-state by at most 10s of tail spread over the
+// step (≤ ~6% at 180s). Said in the report rather than silently "corrected".
+const RPS_NOTE =
+  "RPS = requests ÷ step length. Requests finishing in k6's 10s `gracefulStop` tail are counted " +
+  "in their level, so RPS can over-state by up to 10s of traffic per step.";
+
+/** Render one summary's markdown + SVGs. Returns the paths written. */
+export function writeReport(summaryPath, { out, title: titleOverride } = {}) {
+  const run = parseSummary(resolve(summaryPath));
+  const outDir = resolve(out || dirname(run.path));
   mkdirSync(outDir, { recursive: true });
   const stem = basename(run.path).replace(/\.json$/, "");
   const name = run.meta.scenario || stem;
-  const title = TITLE || `${name}: latency by load level`;
+  const title = titleOverride || `${name}: latency by load level`;
+  const files = [];
 
   const svgAll = `${stem}.latency.svg`;
   writeFileSync(join(outDir, svgAll), svg(run, "all", `${title} (all requests)`));
+  files.push(join(outDir, svgAll));
   let primaryBlock = "";
   if (run.primary) {
     const svgPrimary = `${stem}.${run.primary}.latency.svg`;
     writeFileSync(join(outDir, svgPrimary), svg(run, "primary", `${title} (${run.primary})`));
+    files.push(join(outDir, svgPrimary));
     primaryBlock =
       `\n### \`${run.primary}\` requests only\n\n${table(run, "primary")}\n\n${knee(run, "primary")}\n\n` +
       `![${run.primary} latency](${svgPrimary})\n`;
@@ -286,16 +283,37 @@ for (const input of inputs) {
     meta.git_sha ? `commit \`${meta.git_sha}\`` : null,
   ].filter(Boolean);
 
-  sections.push(
+  const section =
     `## ${name}\n\n` +
-      (described.length ? `${described.join(" · ")}\n\n` : "") +
-      (meta.command ? `\`\`\`sh\n${meta.command}\n\`\`\`\n\n` : "") +
-      `### All requests\n\n${table(run, "all")}\n\n${knee(run, "all")}\n\n![latency](${svgAll})\n` +
-      primaryBlock +
-      `\nOverall checks: ${pct(run.checks?.value)} passed; overall error rate ${pct(run.failed?.value)}.\n\n` +
-      promql(run),
-  );
+    (described.length ? `${described.join(" · ")}\n\n` : "") +
+    (meta.command ? `\`\`\`sh\n${meta.command}\n\`\`\`\n\n` : "") +
+    `### All requests\n\n${table(run, "all")}\n\n${knee(run, "all")}\n\n![latency](${svgAll})\n` +
+    primaryBlock +
+    `\n${RPS_NOTE}\n` +
+    `\nOverall checks: ${pct(run.checks?.value)} passed; overall error rate ${pct(run.failed?.value)}.\n\n` +
+    promql(run);
   const mdPath = join(outDir, `${stem}.md`);
-  writeFileSync(mdPath, `# Load test results\n\n${sections[sections.length - 1]}`);
-  console.log(`wrote ${mdPath}`);
+  writeFileSync(mdPath, `# Load test results\n\n${section}`);
+  return { md: mdPath, files };
+}
+
+function main(argv) {
+  const takeFlag = (name) => {
+    const index = argv.indexOf(`--${name}`);
+    if (index < 0) return undefined;
+    const [, value] = argv.splice(index, 2);
+    return value;
+  };
+  const out = takeFlag("out");
+  const title = takeFlag("title");
+  const inputs = argv.filter((item) => !item.startsWith("--"));
+  if (inputs.length === 0) {
+    console.error("usage: report.mjs <summary.json> [...] [--out dir] [--title text]");
+    process.exit(2);
+  }
+  for (const input of inputs) console.log(`wrote ${writeReport(input, { out, title }).md}`);
+}
+
+if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+  main(process.argv.slice(2));
 }
