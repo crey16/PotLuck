@@ -31,7 +31,7 @@ create table if not exists public.coach_explanations (
   mode           text not null check (mode in ('live', 'review')),
   prompt_version text not null check (char_length(prompt_version) between 1 and 64),
   model          text not null check (char_length(model) between 1 and 128),
-  text           text not null check (char_length(btrim(text)) > 0 and char_length(text) <= 4000),
+  text           text not null check (text ~ '\S' and char_length(text) <= 4000),
   source         text not null check (source in ('llm', 'llm_retry', 'template')),
   created_at     timestamptz not null default now(),
   foreign key (decision_id, user_id)

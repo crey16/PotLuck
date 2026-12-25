@@ -130,6 +130,12 @@ begin
     select da, a, 'live', 'c', 'm', '   ', 'llm' from t; raise exception 'FAIL: blank text accepted';
   exception when check_violation then null; end;
   begin insert into public.coach_explanations (decision_id, user_id, mode, prompt_version, model, text, source)
+    select da, a, 'live', 'c', 'm', E'\t\t', 'llm' from t; raise exception 'FAIL: tabs-only text accepted';
+  exception when check_violation then null; end;
+  begin insert into public.coach_explanations (decision_id, user_id, mode, prompt_version, model, text, source)
+    select da, a, 'live', 'c', 'm', E'\n \r\n', 'llm' from t; raise exception 'FAIL: newlines-only text accepted';
+  exception when check_violation then null; end;
+  begin insert into public.coach_explanations (decision_id, user_id, mode, prompt_version, model, text, source)
     select da, a, 'live', 'c', 'm', repeat('x', 4001), 'llm' from t; raise exception 'FAIL: 4001-char text accepted';
   exception when check_violation then null; end;
   begin insert into public.coach_explanations (decision_id, user_id, mode, prompt_version, model, text, source)
