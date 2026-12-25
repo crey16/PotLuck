@@ -154,7 +154,9 @@ default** ([`lib/play/coachLive.ts`](lib/play/coachLive.ts)). Across both:
   cache table (migration 0017) is applied to the local stack only, and
   hosting is undecided. The end-to-end check, with the engine up, stopped,
   restarted and unconfigured, is
-  [`scripts/coach-e2e/`](scripts/coach-e2e/README.md).
+  [`scripts/coach-e2e/`](scripts/coach-e2e/README.md); its 2026-12-25 run
+  passed all 64 checks
+  ([report](scripts/coach-e2e/results/2026-12-25/report.md)).
 - **Measured on 30 real decisions** (prompt v1, the eval in
   [#61](https://github.com/crey16/PotLuck/issues/61),
   [`scripts/coach-eval/results/2026-12-25.md`](scripts/coach-eval/results/2026-12-25.md)):

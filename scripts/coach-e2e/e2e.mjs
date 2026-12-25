@@ -105,7 +105,7 @@ function log(msg) {
 const children = new Set();
 
 function spawnGroup(cmd, args, { cwd, env, logFile }) {
-  const out = createWriteStream(logFile, { flags: "a", mode: 0o600 });
+  const out = createWriteStream(logFile, { flags: "w", mode: 0o600 });
   const child = spawn(cmd, args, { cwd, env, detached: true, stdio: ["ignore", "pipe", "pipe"] });
   child.stdout.pipe(out);
   child.stderr.pipe(out);
@@ -323,6 +323,9 @@ const decisionPosts = []; // {id, verdict, handId, sentAt, respondedAt, status}
 const statusCalls = []; // {at, status, body}
 let keySeenInBrowser = false;
 
+/** An explain is settled once a 200's body is parsed, or at once for any other outcome. */
+const settled = (rec) => rec.done || (rec.status !== null && rec.status !== 200);
+
 function attachRecorders(ctx) {
   ctx.on("page", (page) => page.on("websocket", (ws) => allUrls.push(ws.url())));
   ctx.on("request", (req) => {
@@ -348,6 +351,7 @@ function attachRecorders(ctx) {
     if (req._e2e && req._e2e.status === null) {
       req._e2e.status = "failed";
       req._e2e.respondedAt = Date.now();
+      req._e2e.done = true;
     }
   });
   ctx.on("response", async (res) => {
@@ -355,29 +359,31 @@ function attachRecorders(ctx) {
     const rec = req._e2e;
     const at = Date.now();
     const url = new URL(res.url());
-    let buf = null;
-    try {
-      buf = await res.body();
-    } catch {
-      buf = null;
+    const status = res.status();
+    // Status first: a body the page never reads (the coach client ignores a
+    // 503's body) is never fetched, and res.body() would wait for it forever.
+    if (rec) {
+      rec.status = status;
+      rec.respondedAt = at;
     }
     const headers = JSON.stringify(await res.allHeaders().catch(() => ({})));
-    if (containsSecret(buf, KEY) || containsSecret(headers, KEY)) keySeenInBrowser = true;
+    if (containsSecret(headers, KEY)) keySeenInBrowser = true;
+    const buf = await Promise.race([res.body().catch(() => null), sleep(5000).then(() => null)]);
+    if (containsSecret(buf, KEY)) keySeenInBrowser = true;
     let json = null;
     try {
       json = buf ? JSON.parse(buf.toString("utf8")) : null;
     } catch {
       json = null;
     }
-    if (url.pathname === "/api/coach/status") statusCalls.push({ at, status: res.status(), body: json });
+    if (url.pathname === "/api/coach/status") statusCalls.push({ at, status, body: json });
     if (rec) {
-      rec.status = res.status();
-      rec.respondedAt = at;
       if ("mode" in rec) rec.body = json;
       else if (json) {
         rec.id = json.id ?? null;
         rec.verdict = json.verdict ?? null;
       }
+      rec.done = true;
     }
   });
 }
@@ -439,7 +445,7 @@ async function playHand(page, { fast = false, afterDecision = null, stopAfter = 
   while (!(await handOver(page))) {
     if (Date.now() > deadline) throw new Error("hand did not finish in time");
     if (decisionPosts.length - first >= stopAfter) {
-      await waitFor("the decision save", () => decisionPosts.slice(first).every((d) => d.status !== null), { timeoutMs: 15_000 });
+      await waitFor("the decision save", () => decisionPosts.slice(first).every((d) => d.done), { timeoutMs: 15_000 });
       return decisionPosts.slice(first);
     }
     const seeFlop = page.getByRole("button", { name: /See the flop/ });
@@ -456,12 +462,12 @@ async function playHand(page, { fast = false, afterDecision = null, stopAfter = 
     if (!fast && decisionPosts.length > seen) {
       const rec = decisionPosts[decisionPosts.length - 1];
       seen = decisionPosts.length;
-      await waitFor("the decision POST response", () => rec.status !== null, { timeoutMs: 15_000 });
+      await waitFor("the decision POST response", () => rec.done, { timeoutMs: 15_000 });
       if (afterDecision) await afterDecision(rec);
     }
     await sleep(fast ? 40 : 150);
   }
-  await waitFor("every decision save", () => decisionPosts.slice(first).every((d) => d.status !== null), { timeoutMs: 15_000 });
+  await waitFor("every decision save", () => decisionPosts.slice(first).every((d) => d.done), { timeoutMs: 15_000 });
   return decisionPosts.slice(first);
 }
 
@@ -475,7 +481,7 @@ async function dealNext(page) {
 async function awaitLiveNote(page, decisionId, { requestTimeoutMs = 3000 } = {}) {
   const rec = await waitFor("the live explain request", () => explains.find((e) => e.mode === "live" && e.decisionId === decisionId), { timeoutMs: requestTimeoutMs }).catch(() => null);
   if (!rec) return { rec: null };
-  await waitFor("the live explain response", () => rec.status !== null, { timeoutMs: 10_000 });
+  await waitFor("the live explain response", () => settled(rec), { timeoutMs: 10_000 });
   if (rec.status !== 200) return { rec };
   latencies.live.push((rec.respondedAt - rec.sentAt) / 1000);
   const note = coachNote(page);
@@ -530,7 +536,7 @@ async function explainSelected(page) {
   const before = explains.length;
   await explainButton(page).click();
   const rec = await waitFor("the review explain request", () => explains.slice(before).find((e) => e.mode === "review"), { timeoutMs: 5000 });
-  await waitFor("the review explain response", () => rec.status !== null, { timeoutMs: 20_000 });
+  await waitFor("the review explain response", () => settled(rec), { timeoutMs: 20_000 });
   if (rec.status !== 200) return { rec };
   const note = coachNote(page);
   await note.waitFor({ state: "visible", timeout: 5000 });
@@ -548,10 +554,11 @@ const state = {};
 async function p1(pageA) {
   const t = Date.now();
   await signIn(pageA);
+  // PlayShell asks for status once the session is created (Start training).
+  await startTraining(pageA);
   const st = await lastStatusAfter(t);
   check("P1", "status answers 200 {available:true}", st.status === 200 && st.body?.available === true, JSON.stringify(st.body));
   check("P1", "status JSON has exactly one key", st.body && Object.keys(st.body).length === 1, Object.keys(st.body ?? {}).join(","));
-  await startTraining(pageA);
   const tg = toggle(pageA);
   await tg.waitFor({ state: "visible", timeout: 10_000 });
   check("P1", "toggle reads \"Coach notes: Off\"", ((await tg.textContent()) ?? "").trim() === "Coach notes: Off");
@@ -701,6 +708,9 @@ async function p4(pageA, pageB) {
   await playHand(pageA, { stopAfter: 1 });
   await gotoReview(pageB, state.p2HandId);
   if ((await selectExplainable(pageB)) === null) throw new Error("tab B shows no Explain button before the stop");
+  // Let any live note still in flight from tab A finish first, so its row is
+  // not mistaken for one written during the outage.
+  await waitFor("in-flight explains to settle", () => explains.every(settled), { timeoutMs: 15_000 });
   const rowsBefore = Number(sql(`select count(*) from public.coach_explanations where user_id = ${uuidLiteral(userId)}`));
 
   const t0 = await stopEngine();
@@ -740,9 +750,9 @@ async function p4(pageA, pageB) {
   state.pageC = pageC;
   const t = Date.now();
   await pageC.goto(`${APP}/play`);
+  await startTraining(pageC);
   const st = await lastStatusAfter(t);
   check("P4", "(c) a fresh page's status is {available:false}", st.body?.available === false, JSON.stringify(st.body));
-  await startTraining(pageC);
   await sleep(1000);
   check("P4", "(c) no toggle on a fresh /play", (await toggle(pageC).count()) === 0);
   const pageD = await newPage();
@@ -768,16 +778,16 @@ async function p5(pageA, pageB) {
     const r = await explainSelected(pageB);
     check("P5", "a decision explained before the outage comes back cached:true", r.rec.status === 200 && r.rec.body.cached === true, `status ${r.rec.status}`);
   }
-  const { total } = await decisionPosition(pageB);
-  const done = new Set((state.p3Explained ?? []).map((e) => e.index));
-  for (let i = 1; i <= total; i += 1) {
-    if (done.has(i)) continue;
-    await selectDecision(pageB, i);
-    if (!(await explainButton(pageB).count())) continue;
+  // A decision never explained in review mode (the P2 hand: its one review
+  // attempt was the 503 in P4, which stored nothing) must get a fresh answer.
+  await gotoReview(pageB, state.p2HandId);
+  const fresh = await selectExplainable(pageB);
+  if (fresh === null) {
+    check("P5", "a new decision gets a fresh answer (cached:false)", false, "no explainable decision found");
+  } else {
     const r = await explainSelected(pageB);
     check("P5", "a new decision gets a fresh answer (cached:false)", r.rec.status === 200 && r.rec.body.cached === false, `status ${r.rec.status}`);
     if (r.rec.status === 200) latencies.review.push((r.rec.respondedAt - r.rec.sentAt) / 1000);
-    break;
   }
 
   // Tab A: the hand dealt < 30 s after the 503 has no toggle; the first hand
@@ -833,7 +843,9 @@ async function p5(pageA, pageB) {
 }
 
 async function scanStaticBundle() {
-  const dir = join(ROOT, ".next", "static");
+  // `next dev` (Next 16) writes its browser bundle to .next/dev/static; a
+  // production build uses .next/static.
+  const dir = [join(ROOT, ".next", "dev", "static"), join(ROOT, ".next", "static")].find(existsSync) ?? join(ROOT, ".next", "static");
   let keyFound = false;
   let portFound = 0;
   const walk = (d) => {
@@ -853,8 +865,8 @@ async function scanStaticBundle() {
 
 async function p6() {
   const bundle = await scanStaticBundle();
-  check("X", "engine key in no file under .next/static", bundle.exists && !bundle.keyFound);
-  check("X", "\"8090\" in no file under .next/static", bundle.exists && bundle.portFound === 0, `${bundle.portFound} files`);
+  check("X", "engine key in no file of the browser bundle (.next/dev/static)", bundle.exists && !bundle.keyFound);
+  check("X", "\"8090\" in no file of the browser bundle (.next/dev/static)", bundle.exists && bundle.portFound === 0, `${bundle.portFound} files`);
 
   await context.close();
   context = null;
@@ -868,9 +880,9 @@ async function p6() {
   const page = await newPage();
   const t = Date.now();
   await signIn(page);
+  await startTraining(page);
   const st = await lastStatusAfter(t);
   check("P6", "status is {available:false} with ENGINE_URL unset", st.body?.available === false && Object.keys(st.body).length === 1, JSON.stringify(st.body));
-  await startTraining(page);
   await sleep(1000);
   check("P6", "no toggle, even with the cookie set to 1", (await toggle(page).count()) === 0);
   const before = explains.length;

@@ -60,8 +60,9 @@ runs `e2e.mjs`.
 Across the whole run: the browser contacts only `http://localhost:3100` and
 the local Supabase (`http://127.0.0.1:54321`), **never** the engine or a
 `*.supabase.co` host; the key is in no response the browser got, in no file
-under `.next/static`, and not in the `dev:local` log; "8090" is in no file
-under `.next/static`; no model text is in the API log.
+of the browser bundle (`.next/dev/static` under `next dev`), and not in the
+`dev:local` log; "8090" is in no file of the bundle; no model text is in the
+API log.
 
 ## Reading the report
 
@@ -96,6 +97,12 @@ starts with `coach-e2e-`). Deleting it removes all of its rows:
 docker exec supabase_db_potluck-local psql -U postgres -c \
   "delete from auth.users where email like 'coach-e2e-%@potluck.local'"
 ```
+
+## Runs
+
+| Date | Result | Notes |
+|---|---|---|
+| 2026-12-25 | [64/64 pass](results/2026-12-25/report.md) | prompt `coach-prompt:v1`; load average about 5; no template answer occurred, so there is no "Summary" screenshot |
 
 ## Files
 

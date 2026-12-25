@@ -15,10 +15,17 @@ repo. The module docstrings are the reference; this file explains the ideas.
 > development machine. **Production shows no coach**: it has no `ENGINE_URL`,
 > and migration 0017 (the cache table) is applied to the local stack only.
 > Hosting the engine is undecided. The end-to-end proof, engine up and down,
-> is [`scripts/coach-e2e/`](../../scripts/coach-e2e/README.md), with one run's
-> report and screenshots under `scripts/coach-e2e/results/`.
+> is [`scripts/coach-e2e/`](../../scripts/coach-e2e/README.md): its
+> 2026-12-25 run passed all 64 checks
+> ([report and screenshots](../../scripts/coach-e2e/results/2026-12-25/report.md)).
 
 ## What the player sees
+
+Screenshots from the E2E run:
+[live note](../../scripts/coach-e2e/results/2026-12-25/p2-live-note.png),
+[review note](../../scripts/coach-e2e/results/2026-12-25/p3-review-note.png),
+[coach hidden after the engine stopped](../../scripts/coach-e2e/results/2026-12-25/p4-review-hidden.png),
+[network failure](../../scripts/coach-e2e/results/2026-12-25/p5-review-failed.png).
 
 **In hand review** (`/play/history/<hand>`, #59). Under the selected decision
 there is an **Explain this decision** button. Clicking it shows
