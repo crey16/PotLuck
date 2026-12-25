@@ -171,3 +171,59 @@ test("wiring: HandReview passes the page coach client to HandSummary", () => {
   const source = readFileSync(path.join(import.meta.dirname, "HandReview.tsx"), "utf8");
   assert.match(source, /<HandSummary[^>]*coach=\{coachClient\}/);
 });
+
+/* ------------------------------------------------------------------ *
+ * PR #72 L1 (focus) and L2 (live region)
+ * ------------------------------------------------------------------ */
+
+/** The inner markup of every element carrying aria-live, nesting-aware. */
+function liveRegions(html: string): string[] {
+  const out: string[] = [];
+  const open = /<(div|span|p)\b[^>]*aria-live="polite"[^>]*>/g;
+  let m: RegExpExecArray | null;
+  while ((m = open.exec(html))) {
+    const tag = m[1];
+    const re = new RegExp(`<${tag}\\b|</${tag}>`, "g");
+    re.lastIndex = m.index + m[0].length;
+    let depth = 1;
+    let t: RegExpExecArray | null;
+    while (depth > 0 && (t = re.exec(html))) depth += t[0].startsWith("</") ? -1 : 1;
+    out.push(html.slice(m.index + m[0].length, re.lastIndex));
+  }
+  return out;
+}
+
+test("live region: buttons sit outside it, so only async results are announced", () => {
+  for (const [view, ex] of [
+    ["idle", undefined], ["loading", undefined], ["failed", undefined],
+    ["not_found", undefined], ["ok", AI],
+  ] as const) {
+    const regions = liveRegions(render(view, ex));
+    assert.ok(regions.length > 0, `${view} has a live region`);
+    for (const r of regions) assert.doesNotMatch(r, /<button/, `${view}: no button inside a live region`);
+  }
+});
+
+test("live region: idle has an empty region, so the first result is a change", () => {
+  for (const r of liveRegions(render("idle"))) assert.equal(r.replace(/<[^>]+>/g, "").trim(), "");
+});
+
+test("live region: HandSummary remounts it per decision, so Prev/Next is silent", () => {
+  const source = readFileSync(path.join(import.meta.dirname, "HandSummary.tsx"), "utf8");
+  assert.match(source, /<DecisionExplanation\s+key=\{decisionId/);
+});
+
+test("focus: one button element persists across idle, loading and failed", () => {
+  // React keeps a DOM node when its type and position are unchanged. The
+  // markup before the button is identical in all three states, so the
+  // focused button survives a failure (and a retry) instead of falling to
+  // <body>.
+  const prefix = (view: CoachRowView) => render(view).split("<button")[0];
+  assert.equal(prefix("loading"), prefix("idle"));
+  assert.equal(prefix("failed"), prefix("idle"));
+});
+
+test("focus: the not-found line can take focus, like the note", () => {
+  assert.match(render("not_found"), /<p[^>]*tabindex="-1"[^>]*>No explanation is available/i);
+  assert.match(render("ok", AI), /<div[^>]*tabindex="-1"[^>]*class="note"/i);
+});

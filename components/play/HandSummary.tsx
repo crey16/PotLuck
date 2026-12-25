@@ -17,7 +17,7 @@
  * *derived* from it rather than tracked separately. Two pieces of state that
  * must agree are two pieces of state that will eventually disagree.
  */
-import { useEffect, useMemo, useRef, useState, type Ref } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { FrequencyBar } from "./FrequencyBar";
 import {
   firstDecisionOn,
@@ -93,8 +93,11 @@ export interface DecisionExplanationProps {
   explanation?: CoachExplanation;
   onExplain: (event: { currentTarget: HTMLElement }) => void;
   onRetry: (event: { currentTarget: HTMLElement }) => void;
-  /** Receives focus after a click-triggered explanation arrives. */
-  noteRef?: Ref<HTMLDivElement>;
+  /**
+   * Called with the note (ok) or the not-found line when either mounts, so
+   * the caller can move focus there after a click-triggered answer.
+   */
+  resultRef?: (el: HTMLElement | null) => void;
 }
 
 /**
@@ -105,26 +108,30 @@ export interface DecisionExplanationProps {
  *   newlines survive through `white-space: pre-line`, not markup.
  * - The label is visible TEXT ("AI-written" or "Summary"), never a colour
  *   or an icon alone.
- * - Loading keeps the button in place with `aria-disabled` rather than
- *   `disabled`, so keyboard focus is not dropped while the request runs.
+ * - Focus: idle, loading and failed share ONE button element in one
+ *   position ("Explain this decision" → "Explaining…" → "Try again"), so a
+ *   focused button keeps focus through a failure and a retry. Loading uses
+ *   `aria-disabled` rather than `disabled` for the same reason.
+ * - Announcements: the buttons sit outside the live regions, which hold only
+ *   the async results. The caller keys this component by decision id, so
+ *   stepping to another decision mounts fresh regions — content present at
+ *   mount is not announced; only a change after it is.
  */
 export function DecisionExplanation({
   view,
   explanation,
   onExplain,
   onRetry,
-  noteRef,
+  resultRef,
 }: DecisionExplanationProps) {
   if (view === "hidden") return null;
   const loading = view === "loading";
+  const failed = view === "failed";
+  const showButton = view === "idle" || loading || failed;
 
   return (
-    <div
-      aria-live="polite"
-      aria-busy={loading ? true : undefined}
-      style={{ marginTop: "var(--space-3)" }}
-    >
-      {(view === "idle" || loading) && (
+    <div style={{ marginTop: "var(--space-3)" }}>
+      {showButton && (
         <div
           style={{
             display: "flex",
@@ -139,45 +146,29 @@ export function DecisionExplanation({
             style={COACH_BUTTON_STYLE}
             aria-disabled={loading ? true : undefined}
             onClick={(event) => {
-              if (!loading) onExplain(event);
+              if (loading) return;
+              if (failed) onRetry(event);
+              else onExplain(event);
             }}
           >
-            {loading ? "Explaining…" : "Explain this decision"}
+            {loading ? "Explaining…" : failed ? "Try again" : "Explain this decision"}
           </button>
-          {loading && <span className="text-dim">This can take a few seconds.</span>}
+          <span className="text-dim" aria-live="polite" aria-busy={loading ? true : undefined}>
+            {loading ? "This can take a few seconds." : failed ? FAILED_LINE : ""}
+          </span>
         </div>
       )}
 
-      {view === "ok" && explanation && (
-        <ExplanationNote explanation={explanation} noteRef={noteRef} />
-      )}
-
-      {view === "failed" && (
-        <div
-          style={{
-            display: "flex",
-            gap: "var(--space-3)",
-            alignItems: "center",
-            flexWrap: "wrap",
-          }}
-        >
-          <span className="text-dim">{FAILED_LINE}</span>
-          <button
-            type="button"
-            className="btn btn-secondary btn-caps"
-            style={COACH_BUTTON_STYLE}
-            onClick={onRetry}
-          >
-            Try again
-          </button>
-        </div>
-      )}
-
-      {view === "not_found" && (
-        <p className="text-dim" style={{ margin: 0 }}>
-          {NOT_FOUND_LINE}
-        </p>
-      )}
+      <div aria-live="polite">
+        {view === "ok" && explanation && (
+          <ExplanationNote explanation={explanation} noteRef={resultRef} />
+        )}
+        {view === "not_found" && (
+          <p ref={resultRef} tabIndex={-1} className="text-dim" style={{ margin: 0 }}>
+            {NOT_FOUND_LINE}
+          </p>
+        )}
+      </div>
     </div>
   );
 }
@@ -187,7 +178,7 @@ function ExplanationNote({
   noteRef,
 }: {
   explanation: CoachExplanation;
-  noteRef?: Ref<HTMLDivElement>;
+  noteRef?: (el: HTMLElement | null) => void;
 }) {
   const label = explanationLabel(explanation);
   return (
@@ -272,9 +263,11 @@ export function HandSummary({
   // live for the page, so stepping away and back shows the same answer.
   const [coachStatus, setCoachStatus] = useState<CoachPageStatus>("checking");
   const [coachRows, setCoachRows] = useState<Record<string, ExplainRowState>>({});
-  // The decision whose note should take focus when it renders: set only when
-  // the Explain button still had focus as the answer arrived.
-  const focusNoteFor = useRef<string | null>(null);
+  // The decision whose result (note or not-found line) should take focus
+  // when it renders: set only when the button still had focus as the answer
+  // arrived, since that button unmounts. A failure keeps the same button
+  // ("Try again"), so focus simply stays on it.
+  const focusResultFor = useRef<string | null>(null);
 
   useEffect(() => {
     if (!coach) return;
@@ -294,7 +287,7 @@ export function HandSummary({
 
   async function explainDecision(decisionId: string, trigger: HTMLElement | null) {
     if (!coach) return;
-    focusNoteFor.current = null;
+    focusResultFor.current = null;
     setCoachRows((rows) => ({ ...rows, [decisionId]: { kind: "loading" } }));
     const out = await coach.explain(decisionId, "review");
     if (out.kind === "unavailable") {
@@ -302,10 +295,10 @@ export function HandSummary({
       setCoachStatus("hidden");
       return;
     }
+    const triggerHadFocus =
+      trigger !== null && typeof document !== "undefined" && document.activeElement === trigger;
+    if (triggerHadFocus && out.kind !== "failed") focusResultFor.current = decisionId;
     if (out.kind === "ok") {
-      if (trigger && typeof document !== "undefined" && document.activeElement === trigger) {
-        focusNoteFor.current = decisionId;
-      }
       const { text, source, ai, cached } = out;
       setCoachRows((rows) => ({
         ...rows,
@@ -506,13 +499,14 @@ export function HandSummary({
             };
             return (
               <DecisionExplanation
+                key={decisionId ?? `live-${index}`}
                 view={coachRowView(effectiveCoachStatus, row, decision)}
                 explanation={row?.kind === "ok" ? row.explanation : undefined}
                 onExplain={start}
                 onRetry={start}
-                noteRef={(el) => {
-                  if (el && decisionId && focusNoteFor.current === decisionId) {
-                    focusNoteFor.current = null;
+                resultRef={(el) => {
+                  if (el && decisionId && focusResultFor.current === decisionId) {
+                    focusResultFor.current = null;
                     el.focus();
                   }
                 }}
