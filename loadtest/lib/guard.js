@@ -54,6 +54,18 @@ function hostnameOf(baseUrl) {
  */
 export function checkTarget(baseUrl, env = {}) {
   const host = hostnameOf(baseUrl);
+  // Percent-encoding and empty labels are not hostnames any resolver would
+  // use, but they would slip past the suffix checks below ("abc.supabase.co%2e"
+  // does not end with ".supabase.co"). Refuse rather than try to normalise.
+  if (host && !host.startsWith("[") && (host.includes("%") || host.includes("..") || host.endsWith(".") || !/^[a-z0-9.-]+$/.test(host))) {
+    return {
+      ok: false,
+      host,
+      reason:
+        `BASE_URL host ${JSON.stringify(host)} is not a plain hostname (percent-encoding, ` +
+        "empty labels or unusual characters). Use the literal host, e.g. http://localhost:8088.",
+    };
+  }
   if (!host) {
     return {
       ok: false,
@@ -71,8 +83,8 @@ export function checkTarget(baseUrl, env = {}) {
       reason:
         `${host} is PotLuck production. Production is never a load-test target: ` +
         "it runs on the free-tier Supabase project that holds real users' data. " +
-        "There is no override for this host. Point BASE_URL at local compose or " +
-        "the cluster, backed by a separate Supabase project (loadtest/README.md).",
+        "There is no override for this host. Point BASE_URL at the local k3d cluster " +
+        "(http://localhost:8088, its throwaway Postgres and stand-in issuer — loadtest/EXPLAINER.md).",
     };
   }
 

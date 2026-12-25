@@ -74,3 +74,23 @@ test("any Supabase host is refused, with no override", () => {
 test("the local cluster's Ingress is allowed", () => {
   assert.equal(checkTarget("http://localhost:8088", {}).ok, true);
 });
+
+test("percent-encoded or empty-label host forms are refused, not parsed past", () => {
+  for (const url of [
+    "https://abc.supabase.co%2e",
+    "https://abc.supabase%2eco",
+    "https://potluck-poker.vercel.app..",
+    "https://potluck-poker..vercel.app",
+    "http://localhost..",
+    "https://%70otluck-poker.vercel.app",
+  ]) {
+    const result = checkTarget(url, { [OVERRIDE_ENV]: "potluck-poker.vercel.app" });
+    assert.equal(result.ok, false, url);
+  }
+});
+
+test("the production refusal no longer sends people to a separate Supabase project", () => {
+  const { reason } = checkTarget("https://potluck-poker.vercel.app", {});
+  assert.doesNotMatch(reason, /separate Supabase project/);
+  assert.match(reason, /local k3d/);
+});
