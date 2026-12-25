@@ -142,8 +142,8 @@ fixture used exactly those 6 flops, so the #21 `play` run was all cache hits.
 **Measured 2026-12-25** (`results/README.md`, "play cache: before/after"):
 on all 25 flops, decision p95 at 100 VUs went from 79 ms (cache 6) to 31 ms
 (cache 32), with peak HPA CPU 315% → 141% and max RSS per pod 196 MiB
-(under the 256 MiB ceiling; above the 128Mi request, so the request should
-move to 192Mi in a follow-up).
+(under the 256 MiB ceiling; above the old 128Mi request, so #74 raised the
+request to 192Mi).
 
 ## Pieces added for the measured run, and why
 

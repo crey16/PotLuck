@@ -260,7 +260,8 @@ it needs a cluster autoscaler with a node max.
 ## 9. Resource requests and rollout
 
 **Requests** — measure, then set (set 2026-12-23 from `kubectl top` on the
-local cluster; see EXPLAINER.md for the measurements):
+local cluster; api memory raised to 192Mi on 2026-12-25 from #45's load-test
+peak of 196 MiB/pod, #74; see EXPLAINER.md for the measurements):
 - Start from `docker stats` on the compose stack (PR #27) at idle and under a
   short local k6 run; set the memory request near steady-state RSS and the
   limit with headroom (the api's RSS includes the loaded solve pack).
