@@ -17,7 +17,12 @@
     "predev": "node scripts/sync-solve-pack.mjs",
     "measure:bundle": "node scripts/measure-bundle.mjs",
     "perf:probe": "tsx scripts/perf-baseline.ts probe",
-    "perf:ingest": "tsx scripts/perf-baseline.ts ingest"
+    "perf:ingest": "tsx scripts/perf-baseline.ts ingest",
+    "dev:local": "bash scripts/localdb/dev.sh",
+    "localdb:up": "bash scripts/localdb/up.sh",
+    "localdb:down": "bash scripts/localdb/down.sh",
+    "localdb:reset": "bash scripts/localdb/reset.sh",
+    "test:localdb": "bash scripts/localdb/guard.test.sh"
   },
   "dependencies": {
     "@supabase/ssr": "^0.12.4",
