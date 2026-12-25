@@ -521,3 +521,18 @@ test("history: a hand that ended on the flop never reaches the turn", () => {
   assert.equal(reached.turn, false);
   assert.equal(reached.river, false);
 });
+
+/**
+ * #59: only a saved decision carries the server id the coach needs, so only
+ * a saved hand can ever ask for an explanation. The live model leaves it
+ * undefined — the live summary cannot call the coach, by construction.
+ */
+test("history: each saved decision carries its server id; live decisions do not", () => {
+  const hand = savedHand([savedDecision(), savedDecision({ id: "d2", decision_index: 2 })]);
+  const model = buildReviewFromHistory(hand);
+  assert.deepEqual(model.decisions.map((d) => d.decisionId), ["d1", "d2"]);
+
+  const live = buildHandReview({ ...base, chosen: [0, 1, 0], preflop: PREFLOP });
+  assert.ok(live.decisions.length > 0);
+  for (const d of live.decisions) assert.equal(d.decisionId, undefined);
+});

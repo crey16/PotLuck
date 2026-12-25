@@ -89,6 +89,12 @@ export interface ReviewDecision {
    * rather than forking mid-tree.
    */
   replayPrefix: number[] | null;
+  /**
+   * Server id of the saved decision (#59). Only saved history has it, so only
+   * saved hands can be explained by the coach; the live model leaves it
+   * undefined.
+   */
+  decisionId?: string;
 }
 
 export interface ReviewStreetGroup {
@@ -396,5 +402,6 @@ function historyDecision(d: PlayDecisionReview, index: number): ReviewDecision {
     verdict: d.verdict,
     evLossBb: d.ev_loss_bb,
     replayPrefix: null,
+    decisionId: d.id,
   };
 }
