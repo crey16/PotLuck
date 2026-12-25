@@ -5,10 +5,13 @@ end-to-end timing harness, an equivalence check against a committed baseline,
 a profiling script, the baseline numbers, and review hints for the
 parallelisation work.
 
-**Provenance.** The existing solver code in `solver/src/` (and the scripts
-around it) was AI-generated. The numbers and harness in this document are
-scaffolding for the issue. The parallelisation is the human-written part of
-#4, and it goes in `solver/src/**`. Nothing here changes solver behaviour.
+**Provenance.** The solving engine is `b-inary/postflop-solver` (AGPL-3.0),
+used unmodified as a git dependency. Everything else here, including the
+`solver/src` glue, the job queue, this parallelism, the benchmarks and these
+documents, was written by AI coding agents and reviewed through CI. None of it
+was hand-written by the repo owner. The parallelism for #4 lives in the #3
+job-queue workers (`infra/jobqueue/`), not in `solver/src/**`. Nothing in this
+document changes solver behaviour.
 
 ---
 
@@ -57,19 +60,23 @@ the arithmetic.
 | level | what it is | reachable without forking the dependency? | expected gain | cost / risk |
 |---|---|---|---|---|
 | **A. Inside one solve** (fork–join over tree children) | Already done by `postflop-solver` + rayon | — it is the status quo | 8× of a possible ~9–10× on 12 mixed P/E cores; little headroom left | Improving it means changing `solve_recursive`/`evaluate_internal`, i.e. **vendoring or forking** the AGPL crate into the repo. That is out of `solver/src/**` scope unless the fork lives there. |
-| **B. Across flops** (N `root-ev` processes, or N solves on a thread pool in one process, each with `RAYON_NUM_THREADS = cores/N`) | The batch scripts run flops **sequentially** on purpose | **Yes**: it is a driver change (`src/bin/*` or a new `src/bin/` batch driver) | Recovers the sub-linear tail of A, because coarse-grained work has no fork–join overhead and no tiny late subtrees. Worth measuring: 2×6 or 3×4 threads against 1×12 | **Memory.** `run-subgames.sh` records ~11.2 GB peak per 100%-range solve, so 2 concurrent solves fit in 48 GB and 4 do not. Measure `--input production` RSS before choosing N. Determinism is free: flops are independent. |
+| **B. Across flops** (N `root-ev` processes, or N solves on a thread pool in one process, each with `RAYON_NUM_THREADS = cores/N`) | The batch scripts run flops **sequentially** on purpose | **Yes**: run several `root-ev` solves at once from the #3 job-queue workers (`infra/jobqueue/`), each child given `RAYON_NUM_THREADS`; no `solver/src` change | Recovers the sub-linear tail of A, because coarse-grained work has no fork–join overhead and no tiny late subtrees. Worth measuring: 2×6 or 3×4 threads against 1×12 | **Memory.** `run-subgames.sh` records ~11.2 GB peak per 100%-range solve, so 2 concurrent solves fit in 48 GB and 4 do not. Measure `--input production` RSS before choosing N. Determinism is free: flops are independent. |
 | **C. Across subgames** | Same as B, one level up (4 subgames × 25 flops in `run-m87f.sh`) | **Yes** | Same as B; B and C share the pool | Same memory ceiling. Also keep "completion is a count" honest when the work is interleaved. |
-| **D. Across /play instances** (`main.rs` walk loop) | Real, in-crate, and serial today | **Yes**, in `src/main.rs` | **≈0**: the walk is < 1 s against a 10–300 s solve | Needs a `PostFlopGame` per thread (`play`/`apply_history` mutate it) and a **per-instance RNG seed**. Without one, the single xorshift stream is consumed in a different order and every instance changes. The equivalence check would catch that, correctly. |
+| **D. Across /play instances** (`main.rs` walk loop) | Real, in-crate, and serial today | **Yes**, in `src/main.rs` (not pursued) | **≈0**: the walk is < 1 s against a 10–300 s solve | Needs a `PostFlopGame` per thread (`play`/`apply_history` mutate it) and a **per-instance RNG seed**. Without one, the single xorshift stream is consumed in a different order and every instance changes. The equivalence check would catch that, correctly. |
 | **E. Tune A without changing it** | `RAYON_NUM_THREADS` (macOS has no user-level core pinning, so "P-cores only" just means 8 threads), `custom-alloc` (nightly only; targets the 10% allocator share in §5) | Yes (env / features) | Small, but measurable: try 8 (P-cores only) against 12 | Not really "writing a parallelisation". Treat it as a control, not the deliverable. |
 
-**Recommendation:** treat **B (with C on top)** as the parallelisation to
-write and measure. It is the only level that is (a) inside the owned path
-`solver/src/**`, (b) not already done, and (c) able to move the batch's
-wall-clock. Its design question is the interesting one:
-`processes × threads-per-process` under a memory ceiling. If you want to work
-on A instead, that means vendoring `postflop-solver` into the repo first. Say
-so on the issue, because the owned paths and the AGPL licence of the vendored
-code both change.
+**Recommendation (decided on #4, 2026-12-25):** do **B (with C on top)**,
+and do it in the #3 job-queue workers rather than in `solver/src/**`. It is
+the only level that is (a) not already done and (b) able to move the batch's
+wall-clock. The queue already has leases, retries, output validation and
+completion counting, so running several solves at once belongs there, not in
+a second scheduler inside the solver. Its design question is
+`workers × threads-per-worker` under a memory ceiling: the worker count is
+capped from detected RAM, and each solve gets its thread count through
+`RAYON_NUM_THREADS` in the child's environment. Leaving `solver/src` alone
+also keeps `solver_version`, and with it every job's idempotency key,
+unchanged. Level A would mean vendoring the AGPL `postflop-solver` crate
+into the repo, which is out of scope.
 
 ---
 
