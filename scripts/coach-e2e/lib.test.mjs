@@ -13,6 +13,7 @@ import { dirname, join } from "node:path";
 import {
   ALLOWED_ORIGINS,
   COACH_RECHECK_MS,
+  cacheRowsConsistent,
   checkNoOverlap,
   checkOrigins,
   containsSecret,
@@ -24,8 +25,10 @@ import {
   parseCoachLog,
   parseEnv,
   percentile,
+  promptVersionFrom,
   renderReport,
   sanitize,
+  scrub,
   throwawayIdentity,
 } from "./lib.mjs";
 
@@ -360,4 +363,73 @@ test("renderReport: an all-pass run says PASS", () => {
 test("renderReport: pipes and newlines in details cannot break the table", () => {
   const md = renderReport({ date: "d", checks: [{ phase: "P1", name: "a|b", pass: false, detail: "x\ny|z" }] });
   assert.match(md, /\| P1 \| a\\\|b \| \*\*FAIL\*\* \| x y\\\|z \|/);
+});
+
+// --- scrub ------------------------------------------------------------------
+
+test("scrub: replaces what sanitize refuses, so a crash message can be reported", () => {
+  const raw = "POST http://localhost:3100/api/play/hands/0b5e5c4c-6a3d-4d8f-9a55-1c2d3e4f5a6b failed for coach-e2e-ab@potluck.local at /Users/someone/x.mjs:10 with eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxMjMifQ.abcdefghijk";
+  const out = scrub(raw, { words: [] });
+  assert.equal(sanitize(out, { words: [] }), out);
+  assert.match(out, /<uuid>/);
+  assert.match(out, /<email>/);
+  assert.match(out, /<home>/);
+  assert.match(out, /<jwt>/);
+});
+
+test("scrub: removes local words and secrets case-insensitively, and caps length", () => {
+  const out = scrub("Key ABCDEF0123456789 on MyHost", { words: ["myhost"], extra: ["abcdef0123456789"] });
+  assert.equal(out, "Key <redacted> on <redacted>");
+  assert.ok(scrub("x".repeat(1000), { words: [] }).length <= 300);
+});
+
+// --- cacheRowsConsistent ------------------------------------------------------
+
+const R = (decisionId, mode, status, source, cached = false) => ({ decisionId, mode, status, source, cached });
+
+test("cacheRowsConsistent: one row per AI answer, templates may or may not be stored", () => {
+  const responses = [
+    R("a", "review", 200, "llm"),
+    R("a", "review", 200, "llm", true),
+    R("b", "review", 200, "template"),
+    R("c", "live", 200, "llm_retry"),
+  ];
+  const rows = [
+    { decisionId: "a", mode: "review", promptVersion: "v3" },
+    { decisionId: "c", mode: "live", promptVersion: "v3" },
+  ];
+  assert.deepEqual(cacheRowsConsistent(responses, rows, "v3"), { ok: true, problems: [] });
+  rows.push({ decisionId: "b", mode: "review", promptVersion: "v3" });
+  assert.deepEqual(cacheRowsConsistent(responses, rows, "v3"), { ok: true, problems: [] });
+});
+
+test("cacheRowsConsistent: a missing AI row, a row for a 503, or a stale prompt version fail", () => {
+  const responses = [R("a", "review", 200, "llm"), R("d", "review", 503)];
+  const r1 = cacheRowsConsistent(responses, [], "v3");
+  assert.equal(r1.ok, false);
+  assert.match(r1.problems.join(";"), /review: 0 rows for 1 AI answers/);
+  const r2 = cacheRowsConsistent(responses, [
+    { decisionId: "a", mode: "review", promptVersion: "v3" },
+    { decisionId: "d", mode: "review", promptVersion: "v3" },
+  ], "v3");
+  assert.equal(r2.ok, false);
+  assert.match(r2.problems.join(";"), /row for a decision that never got a 200 \(review\)/);
+  const r3 = cacheRowsConsistent(responses, [{ decisionId: "a", mode: "review", promptVersion: "v2" }], "v3");
+  assert.equal(r3.ok, false);
+  assert.match(r3.problems.join(";"), /prompt_version/);
+});
+
+test("cacheRowsConsistent: the same decision in both modes is two keys", () => {
+  const responses = [R("a", "live", 200, "llm"), R("a", "review", 200, "llm")];
+  const rows = [{ decisionId: "a", mode: "live", promptVersion: "v3" }];
+  const r = cacheRowsConsistent(responses, rows, "v3");
+  assert.equal(r.ok, false);
+  assert.match(r.problems.join(";"), /review: 0 rows/);
+});
+
+test("promptVersionFrom: reads PROMPT_VERSION from api/coach/prompt.py", () => {
+  assert.equal(promptVersionFrom('x = 1\nPROMPT_VERSION = "coach-prompt:v9"\n'), "coach-prompt:v9");
+  assert.equal(promptVersionFrom("nothing"), null);
+  const real = promptVersionFrom(readFileSync(join(ROOT, "api/coach/prompt.py"), "utf8"));
+  assert.match(real, /^coach-prompt:v\d+$/);
 });

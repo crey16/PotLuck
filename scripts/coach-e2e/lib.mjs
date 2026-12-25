@@ -181,6 +181,29 @@ export function sanitize(text, { words = localWords(), extra = [] } = {}) {
   return text;
 }
 
+const SCRUBS = [
+  [/\beyJ[A-Za-z0-9_-]{5,}\.[A-Za-z0-9_-]{5,}\.[A-Za-z0-9_-]{5,}/g, "<jwt>"],
+  [/[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}/g, "<email>"],
+  [/\b[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\b/gi, "<uuid>"],
+  [/\/(?:Users|home)\/[^\s:]+/g, "<home>"],
+  [/\bplayer[12]\b/gi, "<shared user>"],
+];
+
+const escapeRe = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+
+/**
+ * Make an error message reportable: replace everything `sanitize` would
+ * refuse, plus local words and secrets, and cap it at 300 characters.
+ */
+export function scrub(text, { words = localWords(), extra = [] } = {}) {
+  let out = String(text ?? "");
+  for (const [pattern, repl] of SCRUBS) out = out.replace(pattern, repl);
+  for (const w of [...words, ...extra]) {
+    if (typeof w === "string" && w.length >= 3) out = out.replace(new RegExp(escapeRe(w), "gi"), "<redacted>");
+  }
+  return out.length > 300 ? `${out.slice(0, 297)}...` : out;
+}
+
 /** Should a hand dealt at `dealtAtMs` re-check status after a loss at `lostAtMs`? */
 export function expectRecheck(lostAtMs, dealtAtMs) {
   return lostAtMs !== null && lostAtMs !== undefined && dealtAtMs - lostAtMs >= COACH_RECHECK_MS;
@@ -226,6 +249,39 @@ export function liveCallsFollowDecisions(decisions, liveCalls) {
     if (c.sentAt < byId.get(c.decisionId)) early.push(c.decisionId);
   }
   return { ok: early.length + unknown.length + duplicates.length === 0, early, unknown, duplicates };
+}
+
+/**
+ * Do the local `coach_explanations` rows agree with what the browser got?
+ * Per mode: at least one row per decision that got an AI answer (those are
+ * always stored, barring a DB error), at most one per decision that got any
+ * 200 (a template whose retry ran out of time is served but not stored), no
+ * row for a decision that only ever got a 503 (an outage is never cached),
+ * and every row under the current prompt version.
+ * `responses`: `{decisionId, mode, status, source}`; `rows`: `{decisionId, mode, promptVersion}`.
+ */
+export function cacheRowsConsistent(responses, rows, promptVersion) {
+  const problems = [];
+  for (const mode of ["live", "review"]) {
+    const ok200 = new Set();
+    const ai = new Set();
+    for (const r of responses) {
+      if (r.mode !== mode || r.status !== 200) continue;
+      ok200.add(r.decisionId);
+      if (r.source === "llm" || r.source === "llm_retry") ai.add(r.decisionId);
+    }
+    const mine = rows.filter((row) => row.mode === mode);
+    const stored = new Set(mine.map((row) => row.decisionId));
+    const missing = [...ai].filter((id) => !stored.has(id)).length;
+    if (missing) problems.push(`${mode}: ${ai.size - missing} rows for ${ai.size} AI answers`);
+    if (mine.some((row) => !ok200.has(row.decisionId))) {
+      problems.push(`row for a decision that never got a 200 (${mode})`);
+    }
+  }
+  if (rows.some((row) => row.promptVersion !== promptVersion)) {
+    problems.push(`a row has a prompt_version other than ${promptVersion}`);
+  }
+  return { ok: problems.length === 0, problems };
 }
 
 /** A dotenv-style file as an object, in memory. Later lines win. */
@@ -317,4 +373,10 @@ export function renderReport(r) {
     out.push("");
   }
   return out.join("\n");
+}
+
+/** `PROMPT_VERSION = "..."` out of api/coach/prompt.py's source, or null. */
+export function promptVersionFrom(source) {
+  const m = String(source).match(/^PROMPT_VERSION\s*=\s*"([^"]+)"/m);
+  return m ? m[1] : null;
 }
