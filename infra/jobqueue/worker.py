@@ -1,8 +1,11 @@
 """Worker: claim -> (skip if already valid) -> solve -> validate+store -> ack.
 
-See the lifecycle diagram in DESIGN.md. A worker holds at most ONE lease:
-a 100%-vs-100% solve peaks near 11.2 GB and saturates ~10 cores, so
-concurrency comes from more workers (pods/machines), not threads.
+See the lifecycle diagram in DESIGN.md. A worker holds at most ONE lease and
+runs one solve at a time. Concurrency comes from running several worker
+processes: ``work --workers auto`` starts as many as the machine's RAM allows
+(about 11.2 GB per full-range solve) and gives each solve ``cores / workers``
+threads through ``RAYON_NUM_THREADS`` (issue #4, PARALLELISM.md). More
+machines or pods still add capacity on top of that.
 
 Ordering rule: WRITE DURABLY, THEN ACK. Acking first could lose a result if
 the process died before the write; writing first can at worst redo one solve,
@@ -149,7 +152,7 @@ class Worker:
 
             if error is None:
                 try:
-                    record = self.store.put(spec, run.output, provenance=self.provenance or None)
+                    record = self.store.put(spec, run.output, provenance=self._provenance_for(run) or None)
                 except InvalidOutput as exc:
                     error = f"solver exit 0 but output is invalid: {exc}"
                 except OSError as exc:  # disk full, permissions
@@ -171,6 +174,20 @@ class Worker:
         finally:
             hb.stop()
             shutil.rmtree(scratch, ignore_errors=True)
+
+    def _provenance_for(self, run) -> dict:
+        """Static provenance plus what this solve measured (issue #4): the
+        thread count it ran with, its peak memory and its wall time.
+        Informational only -- never part of the key, never affects validity."""
+        prov = dict(self.provenance)
+        for name, value in (
+            ("threads", getattr(run, "threads", None)),
+            ("peak_rss_bytes", getattr(run, "peak_rss_bytes", None)),
+            ("solve_seconds", round(run.seconds, 3) if run.seconds is not None else None),
+        ):
+            if value is not None:
+                prov[name] = value
+        return prov
 
     def _ack(self, lease: Lease, record, label: str) -> None:
         try:

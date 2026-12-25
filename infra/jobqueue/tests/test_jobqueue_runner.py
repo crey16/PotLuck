@@ -72,3 +72,104 @@ def test_worker_end_to_end_with_real_subprocess(queue, store, clock, tmp_path, r
         pass
     assert store.count_valid(specs) == 2
     assert queue.stats().done == 2
+
+
+# --- issue #4: thread count per solve, and peak memory per solve -------------------
+
+
+def _env_log(tmp_path, monkeypatch):
+    log = tmp_path / "env.log"
+    monkeypatch.setenv("STUB_ROOT_EV_ENV_LOG", str(log))
+    return log
+
+
+def test_runner_sets_rayon_threads_for_the_child(tmp_path, monkeypatch):
+    log = _env_log(tmp_path, monkeypatch)
+    monkeypatch.delenv("RAYON_NUM_THREADS", raising=False)
+    r = RootEvSubprocessRunner(write_stub_binary(tmp_path / "bin"), threads=4)
+    run = r.run(make_spec(), tmp_path / "work")
+    assert run.exit_code == 0
+    assert log.read_text().split() == ["AcQcTd", "4"]
+    assert run.threads == 4
+
+
+def test_runner_without_threads_passes_the_parent_environment_through(tmp_path, monkeypatch):
+    log = _env_log(tmp_path, monkeypatch)
+    monkeypatch.setenv("RAYON_NUM_THREADS", "7")
+    run = RootEvSubprocessRunner(write_stub_binary(tmp_path / "bin")).run(make_spec(), tmp_path / "work")
+    assert log.read_text().split() == ["AcQcTd", "7"]
+    assert run.threads is None
+
+
+def test_runner_without_threads_and_no_parent_setting_leaves_it_unset(tmp_path, monkeypatch):
+    log = _env_log(tmp_path, monkeypatch)
+    monkeypatch.delenv("RAYON_NUM_THREADS", raising=False)
+    RootEvSubprocessRunner(write_stub_binary(tmp_path / "bin")).run(make_spec(), tmp_path / "work")
+    assert log.read_text().split() == ["AcQcTd", "-"]
+
+
+def test_runner_threads_override_a_parent_setting(tmp_path, monkeypatch):
+    log = _env_log(tmp_path, monkeypatch)
+    monkeypatch.setenv("RAYON_NUM_THREADS", "12")
+    RootEvSubprocessRunner(write_stub_binary(tmp_path / "bin"), threads=4).run(make_spec(), tmp_path / "work")
+    assert log.read_text().split() == ["AcQcTd", "4"]
+    import os
+
+    assert os.environ["RAYON_NUM_THREADS"] == "12"  # the worker's own environment is untouched
+
+
+def test_runner_rejects_a_nonsense_thread_count(tmp_path):
+    with pytest.raises(ValueError):
+        RootEvSubprocessRunner(write_stub_binary(tmp_path / "bin"), threads=0)
+
+
+def test_runner_reports_peak_rss_of_the_child(runner, tmp_path):
+    run = runner.run(make_spec(), tmp_path / "work")
+    # A Python interpreter peaks at several MB; anything under 1 MB means the
+    # KiB-vs-bytes normalisation is wrong.
+    assert run.peak_rss_bytes is not None and run.peak_rss_bytes > 1024 * 1024
+    assert run.peak_rss_bytes < 2 * 1024**3
+
+
+def test_runner_timeout_still_kills_and_reaps(runner, tmp_path, monkeypatch):
+    monkeypatch.setenv("STUB_ROOT_EV_SLEEP", "30")
+    run = runner.run(make_spec(), tmp_path / "work", timeout_s=0.5)
+    assert run.timed_out and run.exit_code == -1
+    assert run.seconds < 10
+
+
+def test_runner_keeps_only_the_log_tail(tmp_path, monkeypatch):
+    # A chatty solver must neither deadlock on a full pipe nor flood last_error.
+    script = tmp_path / "bin" / "root-ev"
+    script.parent.mkdir(parents=True)
+    script.write_text('#!/bin/sh\ni=0\nwhile [ $i -lt 20000 ]; do echo "iteration $i"; i=$((i+1)); done\nexit 3\n')
+    script.chmod(0o755)
+    run = RootEvSubprocessRunner(script).run(make_spec(), tmp_path / "work", timeout_s=30)
+    assert run.exit_code == 3
+    assert len(run.log) <= 4000
+    assert "iteration 19999" in run.log
+
+
+@pytest.mark.parametrize(
+    "system, raw, expected",
+    [("Darwin", 5_000_000, 5_000_000), ("Linux", 5_000, 5_000 * 1024), ("Linux", 0, None)],
+)
+def test_maxrss_is_normalised_to_bytes(system, raw, expected):
+    from infra.jobqueue.solver import maxrss_bytes
+
+    assert maxrss_bytes(raw, system) == expected
+
+
+def test_worker_records_threads_peak_rss_and_solve_time_in_provenance(queue, store, clock, tmp_path):
+    import json
+
+    spec = make_spec()
+    queue.enqueue(spec)
+    runner = RootEvSubprocessRunner(write_stub_binary(tmp_path / "bin"), threads=4)
+    Worker("w1", queue, runner, store, clock, tmp_path / "scratch", provenance={"binary_sha256": "x"}).run_once()
+    meta = json.loads(next((tmp_path / "ev-out").glob("*/*.ev.meta.json")).read_text())
+    prov = meta["provenance"]
+    assert prov["binary_sha256"] == "x"
+    assert prov["threads"] == 4
+    assert prov["peak_rss_bytes"] > 1024 * 1024
+    assert prov["solve_seconds"] >= 0
