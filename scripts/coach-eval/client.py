@@ -8,6 +8,7 @@ API's own requirements.
 """
 from __future__ import annotations
 
+import base64
 import json
 import time
 import urllib.error
@@ -89,6 +90,14 @@ class ApiClient:
             reason = body.get("error") or body.get("msg") if isinstance(body, dict) else None
             raise ApiError(status, path, f"login failed ({reason or 'no token'})")
         self.__token = token
+
+    def user_id(self) -> str:
+        """The signed-in user's id (the token's ``sub``; not verified here)."""
+        if self.__token is None:
+            raise RuntimeError("login() first")
+        part = self.__token.split(".")[1]
+        claims = json.loads(base64.urlsafe_b64decode(part + "=" * (-len(part) % 4)))
+        return str(claims["sub"])
 
     def request(self, method: str, path: str, body: Any = None,
                 headers: dict[str, str] | None = None) -> tuple[int, Any, float]:

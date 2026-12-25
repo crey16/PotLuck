@@ -138,3 +138,14 @@ def test_explain_returns_status_body_and_wall_time(stub):
 def test_module_has_no_print_of_token():
     source = open(client_mod.__file__, encoding="utf8").read()
     assert "print(" not in source
+
+
+def test_user_id_comes_from_the_token_subject(stub):
+    import base64
+
+    payload = base64.urlsafe_b64encode(json.dumps({"sub": "11111111-2222-3333-4444-555555555555"}).encode())
+    token = "eyJhbGciOiJFUzI1NiJ9." + payload.decode().rstrip("=") + ".sig"
+    stub.routes[("POST", "/auth/v1/token")] = (200, {"access_token": token})
+    c = _client(stub)
+    c.login(Credentials("p2@example.test", PASSWORD))
+    assert c.user_id() == "11111111-2222-3333-4444-555555555555"
