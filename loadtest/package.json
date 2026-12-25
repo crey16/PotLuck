@@ -1,0 +1,5 @@
+{
+  "//": "Marks loadtest/*.js as ES modules for Node (guard tests, report, fixture and token scripts). No dependencies: k6 runs the scenarios.",
+  "private": true,
+  "type": "module"
+}

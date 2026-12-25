@@ -1,0 +1,35 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 720 320" width="720" height="320" font-family="system-ui, -apple-system, Segoe UI, sans-serif" role="img" aria-label="play: api replicas (HPA) over the run">
+<rect width="720" height="320" fill="#ffffff"/>
+<text x="56" y="24" font-size="15" font-weight="600" fill="#191919">play: api replicas (HPA) over the run</text>
+<text x="640" y="44" font-size="11" fill="#666666" text-anchor="end">laptop k3d (M4 Pro, Docker VM 12 CPU/7.75 GiB), api HPA 1-4, 2 DB conns/pod, THINK_S=1, local data</text>
+<rect class="level" x="93.4" y="56" width="112.3" height="216" fill="#f2f2f2"/>
+<text x="149.6" y="290" font-size="11" fill="#666666" text-anchor="middle">10</text>
+<rect class="level" x="224.5" y="56" width="112.3" height="216" fill="#f2f2f2"/>
+<text x="280.6" y="290" font-size="11" fill="#666666" text-anchor="middle">25</text>
+<rect class="level" x="355.5" y="56" width="112.3" height="216" fill="#f2f2f2"/>
+<text x="411.6" y="290" font-size="11" fill="#666666" text-anchor="middle">50</text>
+<rect class="level" x="486.5" y="56" width="112.3" height="216" fill="#f2f2f2"/>
+<text x="542.7" y="290" font-size="11" fill="#666666" text-anchor="middle">100</text>
+<line x1="56" y1="272" x2="640" y2="272" stroke="#e6e6e6" stroke-width="1"/>
+<text x="48" y="276" font-size="11" fill="#666666" text-anchor="end">0</text>
+<line x1="56" y1="228.8" x2="640" y2="228.8" stroke="#e6e6e6" stroke-width="1"/>
+<text x="48" y="232.8" font-size="11" fill="#666666" text-anchor="end">1</text>
+<line x1="56" y1="185.6" x2="640" y2="185.6" stroke="#e6e6e6" stroke-width="1"/>
+<text x="48" y="189.6" font-size="11" fill="#666666" text-anchor="end">2</text>
+<line x1="56" y1="142.4" x2="640" y2="142.4" stroke="#e6e6e6" stroke-width="1"/>
+<text x="48" y="146.4" font-size="11" fill="#666666" text-anchor="end">3</text>
+<line x1="56" y1="99.19999999999999" x2="640" y2="99.19999999999999" stroke="#e6e6e6" stroke-width="1"/>
+<text x="48" y="103.19999999999999" font-size="11" fill="#666666" text-anchor="end">4</text>
+<line x1="56" y1="56" x2="640" y2="56" stroke="#e6e6e6" stroke-width="1"/>
+<text x="48" y="60" font-size="11" fill="#666666" text-anchor="end">5</text>
+<text x="16" y="164" font-size="12" fill="#666666" text-anchor="middle" transform="rotate(-90 16 164)">replicas</text>
+<text x="348" y="310" font-size="12" fill="#666666" text-anchor="middle">k6 level (shaded: concurrent VUs), time →</text>
+<line x1="56" y1="40" x2="72" y2="40" stroke="#257de0" stroke-width="2"/>
+<text x="78" y="44" font-size="12" fill="#666666">current</text>
+<path d="M56.0,142.4 H65.4 V185.6 H74.7 V185.6 H84.1 V185.6 H93.4 V185.6 H102.8 V228.8 H112.2 V228.8 H121.5 V228.8 H130.9 V228.8 H140.2 V228.8 H149.6 V228.8 H158.9 V228.8 H168.3 V228.8 H177.7 V228.8 H187.0 V228.8 H196.4 V228.8 H205.7 V228.8 H215.1 V228.8 H224.5 V228.8 H233.8 V228.8 H243.2 V228.8 H252.5 V228.8 H261.9 V228.8 H271.3 V228.8 H280.6 V185.6 H290.0 V185.6 H299.3 V185.6 H308.7 V185.6 H318.1 V185.6 H327.4 V185.6 H336.8 V185.6 H346.1 V185.6 H355.5 V185.6 H364.8 V185.6 H374.2 V185.6 H383.6 V185.6 H392.9 V142.4 H402.3 V142.4 H411.6 V142.4 H421.0 V142.4 H430.4 V99.2 H439.7 V99.2 H449.1 V99.2 H458.4 V99.2 H467.8 V99.2 H477.2 V99.2 H486.5 V99.2 H495.9 V99.2 H505.2 V99.2 H514.6 V99.2 H523.9 V99.2 H533.3 V99.2 H542.7 V99.2 H552.0 V99.2 H561.4 V99.2 H570.7 V99.2 H580.1 V99.2 H589.5 V99.2 H598.8 V99.2 H608.2 V99.2 H617.5 V99.2 H626.9 V99.2 H636.3 V99.2 H640.0" fill="none" stroke="#257de0" stroke-width="2"/>
+<text x="646" y="103.19999999999999" font-size="12" fill="#191919">current</text>
+<line x1="146" y1="40" x2="162" y2="40" stroke="#f47230" stroke-width="2" stroke-dasharray="5 4"/>
+<text x="168" y="44" font-size="12" fill="#666666">desired</text>
+<path d="M56.0,185.6 H65.4 V185.6 H74.7 V185.6 H84.1 V185.6 H93.4 V228.8 H102.8 V228.8 H112.2 V228.8 H121.5 V228.8 H130.9 V228.8 H140.2 V228.8 H149.6 V228.8 H158.9 V228.8 H168.3 V228.8 H177.7 V228.8 H187.0 V228.8 H196.4 V228.8 H205.7 V228.8 H215.1 V228.8 H224.5 V228.8 H233.8 V228.8 H243.2 V228.8 H252.5 V228.8 H261.9 V228.8 H271.3 V185.6 H280.6 V185.6 H290.0 V185.6 H299.3 V185.6 H308.7 V185.6 H318.1 V185.6 H327.4 V185.6 H336.8 V185.6 H346.1 V185.6 H355.5 V185.6 H364.8 V185.6 H374.2 V185.6 H383.6 V142.4 H392.9 V142.4 H402.3 V142.4 H411.6 V142.4 H421.0 V99.2 H430.4 V99.2 H439.7 V99.2 H449.1 V99.2 H458.4 V99.2 H467.8 V99.2 H477.2 V99.2 H486.5 V99.2 H495.9 V99.2 H505.2 V99.2 H514.6 V99.2 H523.9 V99.2 H533.3 V99.2 H542.7 V99.2 H552.0 V99.2 H561.4 V99.2 H570.7 V99.2 H580.1 V99.2 H589.5 V99.2 H598.8 V99.2 H608.2 V99.2 H617.5 V99.2 H626.9 V99.2 H636.3 V99.2 H640.0" fill="none" stroke="#f47230" stroke-width="2" stroke-dasharray="5 4"/>
+<text x="646" y="116.19999999999999" font-size="12" fill="#191919">desired</text>
+</svg>

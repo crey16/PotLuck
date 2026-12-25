@@ -1,0 +1,96 @@
+# Manual load test (#21). workflow_dispatch ONLY — never on push, PR or a
+# schedule: every run sends real load to a real deployment.
+#
+# Target: the Kubernetes api (#7) backed by a SEPARATE Supabase project.
+# loadtest/run.sh refuses production hosts with no override, and
+# provision.mjs refuses to mint tokens for the project named in
+# LOADTEST_FORBID_SUPABASE_REFS.
+#
+# Repository secrets (all for the TEST project — never production):
+#   LOADTEST_SUPABASE_URL, LOADTEST_SUPABASE_ANON_KEY, LOADTEST_PASSWORD
+# Repository variable:
+#   LOADTEST_FORBID_SUPABASE_REFS  the production project ref(s)
+name: loadtest
+
+on:
+  workflow_dispatch:
+    inputs:
+      base_url:
+        description: "API origin under test (cluster api, never production)"
+        required: true
+      scenario:
+        description: "Scenario"
+        type: choice
+        options: [health, drill, play, dashboard]
+        default: health
+      levels:
+        description: "Concurrency levels (comma-separated, ≥3)"
+        default: "10,25,50"
+      step_s:
+        description: "Seconds per level (≥180 to see the HPA react)"
+        default: "180"
+      label:
+        description: "What was tested (cluster shape, replicas, DB compute)"
+        required: true
+
+permissions:
+  contents: read
+
+concurrency:
+  group: loadtest
+  cancel-in-progress: false
+
+jobs:
+  run:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+      - uses: grafana/setup-k6-action@v1
+
+      - name: Loadtest unit tests (guard, report, prom-export, hpa-log)
+        run: node --test loadtest/lib/guard.test.mjs loadtest/results/*.test.mjs loadtest/hpa-log.test.mjs
+
+      - name: Mint test-account tokens
+        if: inputs.scenario != 'health'
+        env:
+          LOADTEST_SUPABASE_URL: ${{ secrets.LOADTEST_SUPABASE_URL }}
+          LOADTEST_SUPABASE_ANON_KEY: ${{ secrets.LOADTEST_SUPABASE_ANON_KEY }}
+          LOADTEST_PASSWORD: ${{ secrets.LOADTEST_PASSWORD }}
+          LOADTEST_FORBID_SUPABASE_REFS: ${{ vars.LOADTEST_FORBID_SUPABASE_REFS }}
+          LEVELS: ${{ inputs.levels }}
+        run: |
+          peak=$(echo "$LEVELS" | tr ',' '\n' | sort -n | tail -1)
+          node loadtest/tokens/provision.mjs tokens --count "$peak"
+
+      - name: Run
+        env:
+          BASE_URL: ${{ inputs.base_url }}
+          LEVELS: ${{ inputs.levels }}
+          STEP_S: ${{ inputs.step_s }}
+          GAP_S: "30"
+          LABEL: ${{ inputs.label }}
+          LOADTEST_FORBID_SUPABASE_REFS: ${{ vars.LOADTEST_FORBID_SUPABASE_REFS }}
+          OUT_DIR: ${{ github.workspace }}/loadtest-out
+          SCENARIO: ${{ inputs.scenario }}
+        # Inputs reach the shell only through env, never interpolated into the script.
+        run: |
+          if [ "$SCENARIO" != "health" ]; then
+            export TOKENS_FILE="$GITHUB_WORKSPACE/loadtest/tokens/tokens.json"
+          fi
+          # 99 = a threshold was breached, the expected end of a knee-finding run.
+          loadtest/run.sh "$SCENARIO" || [ $? -eq 99 ]
+
+      - name: Discard tokens
+        if: always()
+        run: rm -f loadtest/tokens/tokens.json
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: loadtest-${{ inputs.scenario }}-${{ github.run_id }}
+          path: loadtest-out/
+          if-no-files-found: ignore

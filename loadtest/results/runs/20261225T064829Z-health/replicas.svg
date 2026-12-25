@@ -1,0 +1,31 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 720 320" width="720" height="320" font-family="system-ui, -apple-system, Segoe UI, sans-serif" role="img" aria-label="health: api replicas (HPA) over the run">
+<rect width="720" height="320" fill="#ffffff"/>
+<text x="56" y="24" font-size="15" font-weight="600" fill="#191919">health: api replicas (HPA) over the run</text>
+<text x="640" y="44" font-size="11" fill="#666666" text-anchor="end">laptop k3d (M4 Pro, Docker VM 12 CPU/7.75 GiB), api HPA 1-4, 2 DB conns/pod, THINK_S=1, local data</text>
+<rect class="level" x="93.6" y="56" width="112.9" height="216" fill="#f2f2f2"/>
+<text x="150.1" y="290" font-size="11" fill="#666666" text-anchor="middle">10</text>
+<rect class="level" x="225.4" y="56" width="112.9" height="216" fill="#f2f2f2"/>
+<text x="281.8" y="290" font-size="11" fill="#666666" text-anchor="middle">25</text>
+<rect class="level" x="357.1" y="56" width="112.9" height="216" fill="#f2f2f2"/>
+<text x="413.6" y="290" font-size="11" fill="#666666" text-anchor="middle">50</text>
+<rect class="level" x="488.8" y="56" width="112.9" height="216" fill="#f2f2f2"/>
+<text x="545.3" y="290" font-size="11" fill="#666666" text-anchor="middle">100</text>
+<line x1="56" y1="272" x2="640" y2="272" stroke="#e6e6e6" stroke-width="1"/>
+<text x="48" y="276" font-size="11" fill="#666666" text-anchor="end">0</text>
+<line x1="56" y1="200" x2="640" y2="200" stroke="#e6e6e6" stroke-width="1"/>
+<text x="48" y="204" font-size="11" fill="#666666" text-anchor="end">1</text>
+<line x1="56" y1="128" x2="640" y2="128" stroke="#e6e6e6" stroke-width="1"/>
+<text x="48" y="132" font-size="11" fill="#666666" text-anchor="end">2</text>
+<line x1="56" y1="56" x2="640" y2="56" stroke="#e6e6e6" stroke-width="1"/>
+<text x="48" y="60" font-size="11" fill="#666666" text-anchor="end">3</text>
+<text x="16" y="164" font-size="12" fill="#666666" text-anchor="middle" transform="rotate(-90 16 164)">replicas</text>
+<text x="348" y="310" font-size="12" fill="#666666" text-anchor="middle">k6 level (shaded: concurrent VUs), time →</text>
+<line x1="56" y1="40" x2="72" y2="40" stroke="#257de0" stroke-width="2"/>
+<text x="78" y="44" font-size="12" fill="#666666">current</text>
+<path d="M56.0,200.0 H65.4 V200.0 H74.8 V200.0 H84.2 V200.0 H93.6 V200.0 H103.0 V200.0 H112.5 V200.0 H121.9 V200.0 H131.3 V200.0 H140.7 V200.0 H150.1 V200.0 H159.5 V200.0 H168.9 V200.0 H178.3 V200.0 H187.7 V200.0 H197.1 V200.0 H206.5 V200.0 H216.0 V200.0 H225.4 V200.0 H234.8 V200.0 H244.2 V200.0 H253.6 V200.0 H263.0 V200.0 H272.4 V200.0 H281.8 V200.0 H291.2 V200.0 H300.6 V200.0 H310.0 V200.0 H319.5 V200.0 H328.9 V200.0 H338.3 V200.0 H347.7 V200.0 H357.1 V200.0 H366.5 V200.0 H375.9 V200.0 H385.3 V200.0 H394.7 V200.0 H404.1 V200.0 H413.6 V200.0 H423.0 V200.0 H432.4 V200.0 H441.8 V200.0 H451.2 V200.0 H460.6 V200.0 H470.0 V200.0 H479.4 V200.0 H488.8 V200.0 H498.2 V128.0 H507.6 V128.0 H517.1 V128.0 H526.5 V128.0 H535.9 V128.0 H545.3 V128.0 H554.7 V128.0 H564.1 V128.0 H573.5 V128.0 H582.9 V128.0 H592.3 V128.0 H601.7 V128.0 H611.1 V128.0 H620.6 V128.0 H630.0 V128.0 H639.4 V128.0 H640.0" fill="none" stroke="#257de0" stroke-width="2"/>
+<text x="646" y="132" font-size="12" fill="#191919">current</text>
+<line x1="146" y1="40" x2="162" y2="40" stroke="#f47230" stroke-width="2" stroke-dasharray="5 4"/>
+<text x="168" y="44" font-size="12" fill="#666666">desired</text>
+<path d="M56.0,200.0 H65.4 V200.0 H74.8 V200.0 H84.2 V200.0 H93.6 V200.0 H103.0 V200.0 H112.5 V200.0 H121.9 V200.0 H131.3 V200.0 H140.7 V200.0 H150.1 V200.0 H159.5 V200.0 H168.9 V200.0 H178.3 V200.0 H187.7 V200.0 H197.1 V200.0 H206.5 V200.0 H216.0 V200.0 H225.4 V200.0 H234.8 V200.0 H244.2 V200.0 H253.6 V200.0 H263.0 V200.0 H272.4 V200.0 H281.8 V200.0 H291.2 V200.0 H300.6 V200.0 H310.0 V200.0 H319.5 V200.0 H328.9 V200.0 H338.3 V200.0 H347.7 V200.0 H357.1 V200.0 H366.5 V200.0 H375.9 V200.0 H385.3 V200.0 H394.7 V200.0 H404.1 V200.0 H413.6 V200.0 H423.0 V200.0 H432.4 V200.0 H441.8 V200.0 H451.2 V200.0 H460.6 V200.0 H470.0 V200.0 H479.4 V200.0 H488.8 V128.0 H498.2 V128.0 H507.6 V128.0 H517.1 V128.0 H526.5 V128.0 H535.9 V128.0 H545.3 V128.0 H554.7 V128.0 H564.1 V128.0 H573.5 V128.0 H582.9 V128.0 H592.3 V128.0 H601.7 V128.0 H611.1 V128.0 H620.6 V128.0 H630.0 V128.0 H639.4 V128.0 H640.0" fill="none" stroke="#f47230" stroke-width="2" stroke-dasharray="5 4"/>
+<text x="646" y="145" font-size="12" fill="#191919">desired</text>
+</svg>

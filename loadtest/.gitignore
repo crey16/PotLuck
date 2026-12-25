@@ -1,0 +1,4 @@
+# Access tokens minted by tokens/provision.mjs. Never commit them.
+tokens/*.json
+# Throwaway output (smoke runs, experiments). Real runs go to results/runs/ and ARE committed.
+results/scratch/
