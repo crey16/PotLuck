@@ -11,6 +11,8 @@ misbehave while the others succeed:
     STUB_ROOT_EV_CORRUPT    comma-separated flops that exit 0 with truncated JSON
     STUB_ROOT_EV_LOG        file to append "<subgame> <flop>" to on every run
                             (so a test can prove nothing was solved twice)
+    STUB_ROOT_EV_ENV_LOG    file to append "<flop> <RAYON_NUM_THREADS or '-'>" to
+                            (so a test can see the thread count each solve got)
 """
 
 import json
@@ -30,6 +32,10 @@ def main() -> int:
     if log_path:
         with open(log_path, "a") as f:
             f.write(f"{cfg.get('spot', '?')} {flop}\n")
+    env_log = os.environ.get("STUB_ROOT_EV_ENV_LOG")
+    if env_log:
+        with open(env_log, "a") as f:
+            f.write(f"{flop} {os.environ.get('RAYON_NUM_THREADS', '-')}\n")
     time.sleep(float(os.environ.get("STUB_ROOT_EV_SLEEP", "0")))
     if flop in os.environ.get("STUB_ROOT_EV_FAIL", "").split(","):
         print(f"thread 'main' panicked solving {flop}", file=sys.stderr)

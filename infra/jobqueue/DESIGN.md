@@ -56,6 +56,12 @@ same flops took ~250s idle and 1,100–2,300s with `npm test` running.
 and saturates **~10 cores**. One solve per 16 GB machine. Parallelism comes
 from more machines/pods, never more threads per worker.
 
+> **Superseded by the #4 decision (2026-12-25).** A machine now runs as many
+> workers as its RAM allows, `max(1, floor((RAM - 8 GiB) / 11.2 GiB))`, and
+> each solve gets `cores / workers` threads through `RAYON_NUM_THREADS`
+> (3 × 4 on the 48 GiB Mac). More machines still add capacity on top. See
+> [`PARALLELISM.md`](PARALLELISM.md).
+
 ---
 
 ## 2. Why the current shell batch is fragile
@@ -110,6 +116,9 @@ unguarded against a second copy, and without per-output provenance.
    second directory plus a second pass that re-walks it "at no cost".
 8. **Single machine, sequential by necessity.** The 11.2 GB peak forbids
    concurrency on one box, and there is no way to spread one batch across two.
+   *(Superseded by #4, 2026-12-25: the 11.2 GB peak limits concurrency on one
+   box to what RAM allows, rather than forbidding it. See
+   [`PARALLELISM.md`](PARALLELISM.md).)*
 
 ---
 
@@ -362,6 +371,9 @@ reasoning in plain English.
    distributes work correctly across processes with a stub solver; a real
    solver-scaling number needs ~12 GB per worker of real hardware, which this
    change did not have. Measure it on #7's pods.
+   *(#4 builds the measurement: `python -m infra.jobqueue.benchmark` compares
+   1×12, 2×6, 3×4 and 4×3 through the queue on one machine. Numbers will be in
+   PROFILING.md §8 once a quiet-window run is committed.)*
 3. **`solver_version`:** the git object ids of `solver/src` +
    `Cargo.{toml,lock}`, hashed to `solver@<16 hex>`, with `-dirty` appended
    when those paths have uncommitted changes; `enqueue` refuses a dirty

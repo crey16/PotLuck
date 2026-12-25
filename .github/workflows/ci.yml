@@ -92,3 +92,8 @@ jobs:
       # here: its baseline was made on arm64 macOS, and bitwise identity is not
       # guaranteed on x86_64 Linux. It stays a local gate (see PROFILING.md).
       - run: cargo bench --no-run --locked
+
+      # compare.mjs decides every equivalence check (equivalence.sh,
+      # queue-equivalence.sh); its own tests need only Node, which the
+      # runner image already has.
+      - run: node --test benches/compare.test.mjs

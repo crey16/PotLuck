@@ -72,7 +72,9 @@ def test_three_workers_drain_the_plan_with_no_job_solved_twice(batch):
     again = cli("enqueue", "--schema", b["schema"], *b["plan"], env=b["env"]).stdout
     assert "0 new, 10 already queued" in again
 
-    work(b, "--workers", "3", env={"STUB_ROOT_EV_SLEEP": "0.2"})
+    # --solve-gb 0.001: the stub uses a few MB, so the RAM cap must not clamp
+    # this to 1 on a small CI runner.
+    work(b, "--workers", "3", "--solve-gb", "0.001", env={"STUB_ROOT_EV_SLEEP": "0.2"})
 
     solves = b["log"].read_text().splitlines()
     assert len(solves) == len(set(solves)) == 10
@@ -196,3 +198,99 @@ def test_real_solver_version_is_computed_from_this_repo():
     assert len(v.split("@")[1].removesuffix("-dirty")) == 16
 
 
+
+
+# --- issue #4: workers x threads from RAM and cores ---------------------------------
+
+GIB = 1024**3
+MAC = {"JOBQUEUE_RAM_BYTES": str(48 * GIB), "JOBQUEUE_CORES": "12"}
+MAC_LINE = "concurrency: 3 workers x 4 threads (RAM 48.0 GiB - reserve 8.0 GiB) / 11.2 GiB per solve; 12 cores"
+
+
+def _env_threads(path: Path) -> list[str]:
+    return [line.split()[1] for line in path.read_text().splitlines()]
+
+
+def test_work_auto_runs_as_many_workers_as_ram_allows_with_threads_split(batch, tmp_path):
+    b = batch
+    cli("enqueue", "--schema", b["schema"], *b["plan"], env=b["env"])
+    env_log = tmp_path / "env.log"
+    proc = work(b, env={**MAC, "STUB_ROOT_EV_ENV_LOG": str(env_log), "RAYON_NUM_THREADS": "12"})
+    assert MAC_LINE in proc.stdout
+    threads = _env_threads(env_log)
+    assert len(threads) == 10 and set(threads) == {"4"}
+    metas = list(b["out"].glob("*/*.ev.meta.json"))
+    prov = json.loads(metas[0].read_text())["provenance"]
+    assert prov["threads"] == 4 and prov["peak_rss_bytes"] > 0
+
+
+def test_work_explicit_workers_and_threads_reach_every_solve(batch, tmp_path):
+    b = batch
+    cli("enqueue", "--schema", b["schema"], *b["plan"], env=b["env"])
+    env_log = tmp_path / "env.log"
+    proc = work(b, "--workers", "2", "--threads-per-worker", "6",
+                env={**MAC, "STUB_ROOT_EV_ENV_LOG": str(env_log)})
+    assert "concurrency: 2 workers x 6 threads" in proc.stdout
+    assert set(_env_threads(env_log)) == {"6"}
+
+
+def test_work_refuses_more_workers_than_ram_allows_before_touching_the_database(tmp_path, capsys, monkeypatch):
+    for k, v in MAC.items():
+        monkeypatch.setenv(k, v)
+    binary = write_stub_binary(tmp_path / "bin")
+    # The DSN is unusable on purpose: reaching it would raise, not exit 2.
+    rc = main(["work", "--dsn", "postgresql://nobody@127.0.0.1:1/none", "--binary", str(binary),
+               "--out", str(tmp_path / "out"), "--workers", "5"])
+    assert rc == 2
+    err = capsys.readouterr().err
+    assert "at most 3" in err and "--solve-gb" in err
+    assert not (tmp_path / "out").exists()
+
+
+@pytest.mark.parametrize("bad", ["0", "-1", "many"])
+def test_work_rejects_a_bad_workers_value(tmp_path, bad, capsys):
+    with pytest.raises(SystemExit) as exc:
+        main(["work", "--binary", "x", "--out", str(tmp_path), "--workers", bad])
+    assert exc.value.code == 2
+
+
+def _plan_for(argv: list[str], env: dict):
+    from infra.jobqueue.cli import build_parser, plan_work_concurrency
+
+    args = build_parser().parse_args(["work", "--binary", "x", "--out", "y", *argv])
+    return plan_work_concurrency(args, env)
+
+
+def test_concurrency_defaults_from_detected_values():
+    c = _plan_for([], MAC)
+    assert (c.workers, c.threads, c.cap) == (3, 4, 3)
+    assert c.summary() == MAC_LINE
+
+
+def test_concurrency_env_overrides_the_defaults():
+    c = _plan_for([], {**MAC, "JOBQUEUE_SOLVE_GB": "1", "JOBQUEUE_RESERVE_GB": "0",
+                       "JOBQUEUE_THREADS_PER_WORKER": "2"})
+    assert (c.workers, c.threads, c.cap) == (48, 2, 48)
+
+
+def test_concurrency_flags_beat_env():
+    env = {**MAC, "JOBQUEUE_SOLVE_GB": "1", "JOBQUEUE_RESERVE_GB": "0", "JOBQUEUE_THREADS_PER_WORKER": "2"}
+    c = _plan_for(["--solve-gb", "20", "--reserve-gb", "4", "--threads-per-worker", "5"], env)
+    assert (c.workers, c.threads, c.cap) == (2, 5, 2)
+
+
+def test_concurrency_rejects_bad_env_values():
+    from infra.jobqueue.cli import CliError
+
+    for k, v in [("JOBQUEUE_SOLVE_GB", "lots"), ("JOBQUEUE_SOLVE_GB", "0"), ("JOBQUEUE_RESERVE_GB", "-1"),
+                 ("JOBQUEUE_THREADS_PER_WORKER", "0"), ("JOBQUEUE_RAM_BYTES", "48G")]:
+        with pytest.raises(CliError, match=k):
+            _plan_for([], {**MAC, k: v})
+
+
+def test_work_help_says_gib():
+    from infra.jobqueue.cli import build_parser
+
+    sub = build_parser()._subparsers._group_actions[0].choices["work"]
+    text = sub.format_help()
+    assert "GiB" in text and "--threads-per-worker" in text and "auto" in text

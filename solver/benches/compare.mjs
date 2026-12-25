@@ -55,11 +55,26 @@ const fail = (msg) => {
   process.exit(1);
 };
 
+// Every number compared below must be a real, finite JSON number. Without
+// this, null coerces to 0 in arithmetic (null - 0 == 0 "passes") and a
+// missing element gives NaN, and every `NaN > tol` comparison is false.
+const isNum = (x) => typeof x === "number" && Number.isFinite(x);
+const num = (x, what) => {
+  if (!isNum(x)) fail(`${what}: ${JSON.stringify(x)} is not a finite number`);
+  return x;
+};
+const sameLength = (b, c, what) => {
+  if (!Array.isArray(b) || !Array.isArray(c)) fail(`${what}: not an array`);
+  if (b.length !== c.length) fail(`${what}: length ${b.length} vs ${c.length}`);
+};
+
 if (mode === "ev") {
   for (const k of ["flop", "pot", "stack"]) {
     if (base[k] !== cand[k]) fail(`${k}: baseline ${base[k]} vs candidate ${cand[k]}`);
   }
-  const dExpl = Math.abs(base.exploitability - cand.exploitability);
+  const dExpl = Math.abs(
+    num(base.exploitability, "baseline exploitability") - num(cand.exploitability, "candidate exploitability"),
+  );
   if (dExpl > EXPL_TOL_CHIPS) {
     fail(`exploitability ${base.exploitability} vs ${cand.exploitability} (|d|=${dExpl} > ${EXPL_TOL_CHIPS})`);
   }
@@ -70,12 +85,18 @@ if (mode === "ev") {
     const b = base.players[p];
     const c = cand.players[p];
     if (b.hands.length !== c.hands.length) fail(`player ${p}: ${b.hands.length} vs ${c.hands.length} hands`);
+    for (const k of ["hands", "ev", "weight"]) {
+      sameLength(b.hands, b[k], `baseline player ${p} ${k}`);
+      sameLength(c.hands, c[k], `candidate player ${p} ${k}`);
+    }
     for (let i = 0; i < b.hands.length; i++) {
       if (b.hands[i] !== c.hands[i]) fail(`player ${p} hand ${i}: ${b.hands[i]} vs ${c.hands[i]} (order changed)`);
-      const dEv = Math.abs(b.ev[i] - c.ev[i]);
+      const dEv = Math.abs(num(b.ev[i], `baseline p${p} ev[${i}]`) - num(c.ev[i], `candidate p${p} ev[${i}]`));
       if (!(dEv <= EV_TOL_CHIPS)) fail(`player ${p} ${b.hands[i]}: ev ${b.ev[i]} vs ${c.ev[i]} (|d|=${dEv} > ${EV_TOL_CHIPS})`);
       if (dEv > maxEv) [maxEv, maxEvAt] = [dEv, `p${p} ${b.hands[i]}`];
-      const dW = Math.abs(b.weight[i] - c.weight[i]);
+      const dW = Math.abs(
+        num(b.weight[i], `baseline p${p} weight[${i}]`) - num(c.weight[i], `candidate p${p} weight[${i}]`),
+      );
       if (!(dW <= WEIGHT_TOL)) fail(`player ${p} ${b.hands[i]}: weight ${b.weight[i]} vs ${c.weight[i]}`);
       maxW = Math.max(maxW, dW);
     }
@@ -111,13 +132,14 @@ if (mode === "instances") {
         fail(`${where} node "${key}": script/actions differ`);
       }
       for (const field of ["f", "l"]) {
+        sameLength(bn[field], cn[field], `${where} node "${key}" ${field}`);
         bn[field].forEach((v, i) => {
-          const d = Math.abs(v - cn[field][i]);
+          const d = Math.abs(num(v, `baseline ${where} ${field}[${i}]`) - num(cn[field][i], `candidate ${where} ${field}[${i}]`));
           if (d > U8_TOL) fail(`${where} node "${key}" ${field}[${i}]: ${v} vs ${cn[field][i]}`);
           maxU8 = Math.max(maxU8, d);
         });
       }
-      const dEq = Math.abs(bn.eq - cn.eq);
+      const dEq = Math.abs(num(bn.eq, `baseline ${where} eq`) - num(cn.eq, `candidate ${where} eq`));
       if (dEq > U8_TOL) fail(`${where} node "${key}" eq: ${bn.eq} vs ${cn.eq}`);
       maxU8 = Math.max(maxU8, dEq);
     }

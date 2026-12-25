@@ -2,13 +2,18 @@
 
     python -m infra.jobqueue enqueue --subgames solver/subgames-m87f-priority solver/subgames-m87f \\
                                      --flops solver/flops.txt
-    python -m infra.jobqueue work    --workers 1 --binary solver/target/release/root-ev --out /path/to/ev-out
+    python -m infra.jobqueue work    --binary solver/target/release/root-ev --out /path/to/ev-out
     python -m infra.jobqueue status  --subgames ... --flops solver/flops.txt --out /path/to/ev-out
     python -m infra.jobqueue redrive --all
 
 The queue database comes from ``--dsn`` or ``JOBQUEUE_DSN``. It is a small
 Postgres beside the workers -- never the app's production database. Hosts
 that look like Supabase are refused outright. ``DATABASE_URL`` is never read.
+
+``work`` starts as many worker processes as this machine's RAM allows
+(``--workers auto``, the default) and gives each solve ``cores / workers``
+solver threads via ``RAYON_NUM_THREADS``. It prints the decision as one
+``concurrency:`` line before starting. See PARALLELISM.md (issue #4).
 
 See EXPLAINER.md for what each command does and why.
 """
@@ -28,6 +33,16 @@ from pathlib import Path
 from typing import Optional, Sequence
 
 from infra.jobqueue.queue import RetryPolicy
+from infra.jobqueue.resources import (
+    DEFAULT_RESERVE_BYTES,
+    DEFAULT_SOLVE_BYTES,
+    GIB,
+    Concurrency,
+    OverCap,
+    plan_concurrency,
+    total_memory_bytes,
+    usable_cores,
+)
 from infra.jobqueue.results import FilesystemResultStore
 from infra.jobqueue.plan import plan_jobs
 from infra.jobqueue.version import file_sha256, solver_version
@@ -84,6 +99,66 @@ def _plan(args):
     return plan_jobs([Path(d) for d in args.subgames], Path(args.flops), _version(args))
 
 
+def _workers_arg(text: str):
+    """argparse type for --workers: "auto" or a whole number >= 1."""
+    if text == "auto":
+        return "auto"
+    try:
+        n = int(text)
+    except ValueError:
+        raise argparse.ArgumentTypeError(f"expected 'auto' or a whole number, got {text!r}") from None
+    if n < 1:
+        raise argparse.ArgumentTypeError("must be at least 1")
+    return n
+
+
+def _pick(flag, env, name: str, parse, default):
+    """CLI flag, then environment variable ``name``, then ``default``."""
+    if flag is not None:
+        return flag
+    raw = env.get(name)
+    if raw is None or raw.strip() == "":
+        return default
+    try:
+        return parse(raw)
+    except ValueError:
+        raise CliError(f"{name}={raw!r} is not a valid value") from None
+
+
+def plan_work_concurrency(args, env=os.environ) -> Concurrency:
+    """workers x threads for ``work``: flags, then env, then detected values.
+
+    Raises CliError (exit 2) on a bad value or when more workers are asked
+    for than RAM allows. Touches no database.
+    """
+    solve_gb = _pick(args.solve_gb, env, "JOBQUEUE_SOLVE_GB", float, DEFAULT_SOLVE_BYTES / GIB)
+    reserve_gb = _pick(args.reserve_gb, env, "JOBQUEUE_RESERVE_GB", float, DEFAULT_RESERVE_BYTES / GIB)
+    threads = _pick(args.threads_per_worker, env, "JOBQUEUE_THREADS_PER_WORKER", int, None)
+    if not solve_gb > 0:
+        raise CliError(f"per-solve size must be positive (--solve-gb / JOBQUEUE_SOLVE_GB), got {solve_gb}")
+    if not reserve_gb >= 0:
+        raise CliError(f"reserve must be zero or more (--reserve-gb / JOBQUEUE_RESERVE_GB), got {reserve_gb}")
+    if threads is not None and threads < 1:
+        raise CliError(f"threads per worker must be at least 1 (--threads-per-worker / "
+                       f"JOBQUEUE_THREADS_PER_WORKER), got {threads}")
+    try:
+        ram = total_memory_bytes(env)
+        cores = usable_cores(env)
+    except ValueError as exc:  # a malformed JOBQUEUE_RAM_BYTES / JOBQUEUE_CORES
+        raise CliError(str(exc)) from None
+    try:
+        return plan_concurrency(
+            ram,
+            cores,
+            solve_bytes=int(solve_gb * GIB),
+            reserve_bytes=int(reserve_gb * GIB),
+            workers=args.workers,
+            threads=threads,
+        )
+    except (OverCap, ValueError) as exc:
+        raise CliError(str(exc)) from None
+
+
 # --- commands ----------------------------------------------------------------
 
 
@@ -121,7 +196,7 @@ def _worker_main(cfg: dict, index: int) -> None:
     worker = Worker(
         worker_id=worker_id,
         queue=queue,
-        runner=RootEvSubprocessRunner(Path(cfg["binary"])),
+        runner=RootEvSubprocessRunner(Path(cfg["binary"]), threads=cfg["threads"]),
         store=FilesystemResultStore(Path(cfg["out"])),
         clock=SystemClock(),
         scratch_root=Path(cfg["scratch"]) / worker_id,
@@ -143,6 +218,9 @@ def cmd_work(args) -> int:
         raise CliError(f"--binary {binary} is not an executable file (build it: cd solver && cargo build --release)")
     if args.heartbeat * 2 > args.visibility:
         raise CliError("--heartbeat must be well under --visibility (at most half)")
+    # Decide workers x threads BEFORE touching the database, so an over-cap
+    # request fails fast and starts nothing.
+    conc = plan_work_concurrency(args)
     dsn = _dsn(args)
     _queue(args, dsn).close()  # fail fast on a bad DSN, and create the table once
     cfg = {
@@ -159,15 +237,13 @@ def cmd_work(args) -> int:
         "idle_sleep": args.idle_sleep,
         "until_drained": args.until_drained,
         "log_level": logging.getLevelName(log.getEffectiveLevel()),
+        "threads": conc.threads,
     }
-    if args.workers > 1:
-        print(
-            f"note: {args.workers} workers on this machine. A real 100%-range solve peaks near 11 GB and "
-            "uses ~10 cores; more than one per machine only makes sense for small workloads.",
-            file=sys.stderr,
-        )
+    print(conc.summary(), flush=True)
+    for reason in conc.reasons:
+        print(f"note: {reason}", file=sys.stderr)
     ctx = mp.get_context("spawn")
-    procs = [ctx.Process(target=_worker_main, args=(cfg, i), name=f"jobqueue-worker-{i}") for i in range(args.workers)]
+    procs = [ctx.Process(target=_worker_main, args=(cfg, i), name=f"jobqueue-worker-{i}") for i in range(conc.workers)]
     for p in procs:
         p.start()
 
@@ -269,9 +345,27 @@ def build_parser() -> argparse.ArgumentParser:
     plan(e, required=True)
     e.set_defaults(func=cmd_enqueue)
 
-    w = sub.add_parser("work", help="run N worker processes on this machine")
+    w = sub.add_parser(
+        "work",
+        help="run worker processes on this machine (as many as RAM allows by default)",
+        description="Run worker processes. Sizes are in GiB (2^30 bytes). Each worker runs one solve at a "
+                    "time; --workers auto runs max(1, floor((RAM - reserve) / per-solve size)) of them and "
+                    "gives each solve cores / workers threads via RAYON_NUM_THREADS. Precedence for every "
+                    "knob: flag, then environment variable, then detected value. See PARALLELISM.md.",
+    )
     db(w)
-    w.add_argument("--workers", type=int, default=1)
+    w.add_argument("--workers", type=_workers_arg, default="auto",
+                   help="'auto' (default: as many as RAM allows) or a number; more than RAM allows is an error")
+    w.add_argument("--threads-per-worker", type=int, default=None, metavar="N",
+                   help="solver threads per solve (RAYON_NUM_THREADS); default cores / workers "
+                        "(env JOBQUEUE_THREADS_PER_WORKER)")
+    w.add_argument("--solve-gb", type=float, default=None, metavar="GiB",
+                   help=f"peak memory of one solve in GiB; default {DEFAULT_SOLVE_BYTES / GIB:.1f} "
+                        "(a 100%%-range solve; env JOBQUEUE_SOLVE_GB)")
+    w.add_argument("--reserve-gb", type=float, default=None, metavar="GiB",
+                   help=f"GiB of RAM left for everything else; default {DEFAULT_RESERVE_BYTES / GIB:.0f} "
+                        "(env JOBQUEUE_RESERVE_GB). Detected RAM can be overridden with JOBQUEUE_RAM_BYTES, "
+                        "cores with JOBQUEUE_CORES")
     w.add_argument("--binary", required=True, help="root-ev executable")
     w.add_argument("--out", required=True, help="result store root: <out>/<subgame>/<flop>.ev.json")
     w.add_argument("--scratch", help="private per-attempt solver dirs (default: system temp dir)")
@@ -300,9 +394,6 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     args = build_parser().parse_args(argv)
     logging.basicConfig(level=logging.DEBUG if args.verbose else logging.INFO,
                         format="%(asctime)s %(levelname)s %(message)s")
-    if args.command == "work" and args.workers < 1:
-        print("error: --workers must be at least 1", file=sys.stderr)
-        return 2
     try:
         return args.func(args)
     except CliError as exc:

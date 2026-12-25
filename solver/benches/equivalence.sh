@@ -24,6 +24,13 @@ BASE=benches/baseline
 N_INST=50
 SEED=1
 
+# The baseline is only evidence if it is the committed one: refuse to compare
+# against a file that no longer matches benches/baseline/SHA256SUMS.
+if [[ "${1:-}" != "--update" ]]; then
+  ( cd "$BASE" && shasum -a 256 -c --quiet SHA256SUMS ) \
+    || { echo "equivalence: FAIL baseline files do not match solver/$BASE/SHA256SUMS"; exit 1; }
+fi
+
 cargo build --release --quiet
 OUT=$(mktemp -d "${TMPDIR:-/tmp}/potluck-equiv.XXXXXX")
 trap 'rm -rf "$OUT"' EXIT

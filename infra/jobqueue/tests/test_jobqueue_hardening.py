@@ -14,8 +14,8 @@ from pathlib import Path
 import pytest
 
 from infra.jobqueue.plan import plan_jobs
-from infra.jobqueue.queue import InMemoryQueue, JobState, LeaseLost, RetryPolicy
-from infra.jobqueue.results import FilesystemResultStore, InvalidOutput, ResultRecord
+from infra.jobqueue.queue import InMemoryQueue, JobState, RetryPolicy
+from infra.jobqueue.results import InvalidOutput, ResultRecord
 from infra.jobqueue.solver import SolverRun
 from infra.jobqueue.spec import JobSpec, idempotency_key
 from infra.jobqueue.tests.conftest import RETRY, VISIBILITY_S

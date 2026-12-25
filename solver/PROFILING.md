@@ -10,8 +10,9 @@ used unmodified as a git dependency. Everything else here, including the
 `solver/src` glue, the job queue, this parallelism, the benchmarks and these
 documents, was written by AI coding agents and reviewed through CI. None of it
 was hand-written by the repo owner. The parallelism for #4 lives in the #3
-job-queue workers (`infra/jobqueue/`), not in `solver/src/**`. Nothing in this
-document changes solver behaviour.
+job-queue workers (`infra/jobqueue/`), not in `solver/src/**`; it is described
+in [`infra/jobqueue/PARALLELISM.md`](../infra/jobqueue/PARALLELISM.md).
+Nothing in this document changes solver behaviour.
 
 ---
 
@@ -328,6 +329,17 @@ Reproduce the table with
 
 ## 7. Review hints for the parallelisation PR
 
+> **Where level B landed (2026-12-25):** in the #3 job-queue workers, not in
+> `solver/src`. `work --workers auto` runs RAM-capped workers, each solve with
+> `RAYON_NUM_THREADS = cores / workers`; see
+> [`infra/jobqueue/PARALLELISM.md`](../infra/jobqueue/PARALLELISM.md).
+> Correctness: `benches/queue-equivalence.sh` (byte-identical to solo solves).
+> Throughput: `python -m infra.jobqueue.benchmark` (workload A, and B with
+> `--production`), reported in §8 from committed `benches/results/` files
+> only. The in-process hints below (per-instance RNG, nested pools, output
+> ordering) apply only if a driver inside `solver/src` is ever built; the
+> queue runs one process per solve, so none of them arise there.
+
 **What to measure (report all of it in this file):**
 
 1. **Speedup against cores, with variance.** Use `bench.mjs` with
@@ -385,3 +397,21 @@ duplicated**, which is the binding constraint.
 convergence target. Either one changes the game being solved, and the
 equivalence check will (correctly) fail. Don't touch the pack format or the
 published pack.
+
+---
+
+## 8. Throughput through the queue
+
+**Not measured yet.** The harness (`python -m infra.jobqueue.benchmark`) and
+the correctness check (`benches/queue-equivalence.sh`) are in place. The
+measurement waits for a scheduled quiet window: AC power, no other batches,
+load average below 2. When it runs, this section reports, from committed
+`benches/results/queue-*.json` files only:
+
+- flops/hour and makespan per arm (1×12, 2×6, 3×4, 4×3), as mean ± stddev;
+- the measured peak RSS per production solve (workload B), which replaces
+  the unverified 11.2 GB;
+- any swap, and any arm marked CONTAMINATED.
+
+`queue-equivalence.sh` at 2×6 passed when the harness was built: 4 of 4 flops
+byte-identical to solo solves, and Qc9c4d bitwise identical to the baseline.
