@@ -218,8 +218,12 @@ and the cluster share one laptop and the numbers measure the laptop.
 per 30s, and a pod takes 15–30s to become ready; a 60s level ends before
 scale-out shows. The 30s gaps separate the levels in Grafana.
 
-`k6` exits 99 when a threshold breaks, which is expected past the knee;
-`measure.sh` treats it as success and anything else as a failure.
+`k6` exits 99 when a threshold breaks, which is expected past the knee, so
+`measure.sh` accepts it in a measured run and fails it in `--dry`. A run with
+any 401 (expired token) or play 409 (stale fixture) mid-run is **invalid**
+however k6 exited: those look exactly like "past the knee", so
+`results/verdict.mjs` checks the `loadtest_invalid_responses` counter and the
+run's `k6.log` separately.
 
 Commit `results/runs/` with `results/README.md` holding the headline ("X
 concurrent users at Y ms p95, Z% errors (drill, THINK_S=1)"), one table per
