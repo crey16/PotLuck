@@ -43,9 +43,11 @@ def make(tmp_path, client=None, reps=2):
     client = client or FakeClient()
     cleared = []
 
-    def clear():
-        client.stored.clear()
-        cleared.append(1)
+    def clear(ids):
+        for key in list(client.stored):
+            if key[0] in ids:
+                client.stored.discard(key)
+        cleared.append(list(ids))
         return 5
 
     meta = {"git_sha": "abc1234", "prompt_version": "coach-prompt:v1", "model": "smollm2-1.7b-instruct-q8",
@@ -70,6 +72,7 @@ def test_full_run_writes_json_and_md_with_metadata(tmp_path):
         assert key in meta, key
     assert meta["load_before"] == 1.25 and meta["reps"] == 2
     assert len(cleared) == 2
+    assert set(cleared[0]) == set(DECISIONS.values()) | {WARMUP}
     assert run["cache_reset_rows"] == [5, 5]
     # 30 cases x 2 modes x 2 reps measured, plus the cache-hit pass.
     assert run["summary"]["all"]["calls"] == 120
@@ -153,3 +156,22 @@ def test_a_404_aborts_because_the_seed_is_gone(tmp_path):
     with pytest.raises(run_eval.SeedMissing, match="seed_db.py"):
         run_eval.run(**kwargs)
     assert list(tmp_path.iterdir()) == []
+
+
+def test_restart_mode_gives_every_pass_a_cold_engine(tmp_path):
+    client, cleared, kwargs = make(tmp_path, reps=2)
+    events = []
+    kwargs["restart_engine"] = lambda: events.append("restart") or client.calls.append(("RESTART", "", ""))
+    run = run_eval.run(**kwargs)
+    restarts = [i for i, c in enumerate(client.calls) if c[0] == "RESTART"]
+    assert len(restarts) == 4  # live + review pass, per rep
+    for i in restarts:
+        warm = client.calls[i + 1]
+        assert warm[0] == WARMUP
+    # Each pass's warm-up is in the pass's own mode and hits the engine (not the cache).
+    modes = [client.calls[i + 1][1] for i in restarts]
+    assert modes == ["live", "review", "live", "review"]
+    assert [ids for ids in cleared if ids == [WARMUP]] == [[WARMUP]] * 4
+    assert run["metadata"]["engine_restart_per_pass"] is True
+    assert run["summary"]["all"]["calls"] == 120
+    assert run["cache_hit"]["cached"] == 60

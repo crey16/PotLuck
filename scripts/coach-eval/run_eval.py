@@ -6,6 +6,12 @@ Needs: the local stack (``npm run localdb:up``), the engine, the API from
 ``serve-api.sh`` (no reload, stderr in ``.local/api-*.log``) and a seeded
 eval set (``seed_db.py``). Everything is loopback-only.
 
+With ``--manage-engine`` the harness starts the engine itself and restarts
+it before every pass, then warms it up with one call in that pass's mode on
+a non-eval decision (excluded). Every measured call then finds only the
+shared system prompt in the engine's prefix cache, never its own decision's
+prompt from an earlier pass, so review latency does not ride on live's.
+
 Order (D6/D7): one warm-up live call on a non-eval decision (excluded); then
 for each rep, delete the eval user's cache rows for the current
 ``PROMPT_VERSION`` and call every case in live mode (seeded order A), then
@@ -75,9 +81,10 @@ def orders(cases: list[dict], seed: str) -> tuple[list[dict], list[dict]]:
 
 
 def run(*, cases: list[dict], decisions: dict[str, str], warmup_decision_id: str, client,
-        read_events: Callable[[], list[dict]], clear_cache: Callable[[], int], reps: int,
+        read_events: Callable[[], list[dict]], clear_cache: Callable[[list[str]], int], reps: int,
         label: str, date: str, run_id: str, metadata: dict, results: Path,
-        loadavg: Callable[[], float], seed: str = "61", echo: bool = True) -> dict:
+        loadavg: Callable[[], float], seed: str = "61", echo: bool = True,
+        restart_engine: Callable[[], None] | None = None) -> dict:
     say = print if echo else (lambda *a, **k: None)
     meta = dict(metadata)
     meta.update(
@@ -90,18 +97,31 @@ def run(*, cases: list[dict], decisions: dict[str, str], warmup_decision_id: str
     )
     by_id = {c["case_id"]: c for c in cases}
 
-    warm = client.explain(warmup_decision_id, "live", f"ce-{run_id}-warmup-live-0")
-    _check_found(warm, "warm-up")
-    say(f"warm-up: {warm.status} in {warm.wall_s:.2f}s (excluded)")
+    meta["engine_restart_per_pass"] = restart_engine is not None
+    all_ids = [*decisions.values(), warmup_decision_id]
+
+    def warm_up(mode: str, tag: str) -> None:
+        warm = client.explain(warmup_decision_id, mode, f"ce-{run_id}-warmup-{mode}-{tag}")
+        _check_found(warm, "warm-up")
+        say(f"warm-up {mode}: {warm.status} in {warm.wall_s:.2f}s (excluded)")
+
+    if restart_engine is None:
+        warm_up("live", "0")
 
     calls: list[dict] = []
     resets: list[int] = []
     order_a, order_b = orders(cases, seed)
     for rep in range(1, reps + 1):
-        deleted = clear_cache()
+        deleted = clear_cache(all_ids)
         resets.append(deleted)
         say(f"rep {rep}: cleared {deleted} cached rows")
         for mode, order in (("live", order_a), ("review", order_b)):
+            if restart_engine is not None:
+                # A cold engine per pass: no decision's prompt is in the prefix
+                # cache, only the shared system prompt after the warm-up.
+                restart_engine()
+                clear_cache([warmup_decision_id])
+                warm_up(mode, str(rep))
             for case in order:
                 rid = f"ce-{run_id}-{case['case_id']}-{mode}-{rep}"
                 result = client.explain(decisions[case["case_id"]], mode, rid)
@@ -210,7 +230,6 @@ def _latest_log() -> Path | None:
 
 
 def main(argv: list[str] | None = None) -> int:
-    import cache
     from api.coach.prompt import PROMPT_VERSION
     from api.coach.service import engine_model
     from client import ApiClient
@@ -227,6 +246,8 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--api-log", type=Path, help="default: newest .local/api-*.log")
     parser.add_argument("--quiet-window", action="store_true", help="this run is in the quiet window")
     parser.add_argument("--date", default=date_cls.today().isoformat())
+    parser.add_argument("--manage-engine", action="store_true",
+                        help="start the engine here and restart it before every pass (cold prefix cache)")
     parser.add_argument("--limit", type=int, help="smoke check: only the first N cases")
     parser.add_argument("--results-dir", type=Path, default=report.RESULTS,
                         help="smoke checks should write to .local/, not results/")
@@ -236,15 +257,26 @@ def main(argv: list[str] | None = None) -> int:
     client = ApiClient(api_url=args.api, supabase_url=env["SUPABASE_URL"],
                        anon_key=env["NEXT_PUBLIC_SUPABASE_ANON_KEY"])
     client.login(load_player(USERS_ENV, 2))
-    status = client.coach_status()
-    if status.status != 200 or not (status.body or {}).get("available"):
-        raise SystemExit("the API says the coach is unavailable: start the engine and serve-api.sh")
     seeded = json.loads((LOCAL / "decisions.json").read_text("utf8"))
     log_path = args.api_log or _latest_log()
     if log_path is None:
         raise SystemExit("no .local/api-*.log: start the API with serve-api.sh")
     key = os.environ.get("ENGINE_API_KEY") or (
         args.key_file.read_text("utf8").strip() if args.key_file.exists() else "")
+    proc = None
+    if args.manage_engine:
+        import engine_proc
+
+        if not key:
+            raise SystemExit("--manage-engine needs the key in --key-file or ENGINE_API_KEY")
+        proc = engine_proc.EngineProcess(key=key, log=LOCAL / f"engine-{args.label}.log",
+                                         port=int(args.engine_url.rsplit(":", 1)[1].split("/")[0]))
+        proc.start()
+    status = client.coach_status()
+    if status.status != 200 or not (status.body or {}).get("available"):
+        if proc is not None:
+            proc.stop()
+        raise SystemExit("the API says the coach is unavailable: start the engine and serve-api.sh")
     health = _engine_health(args.engine_url, key)
     user_id = client.user_id()
     metadata = {
@@ -261,14 +293,25 @@ def main(argv: list[str] | None = None) -> int:
     if args.limit:
         cases = cases[: args.limit]
         decisions = {c["case_id"]: decisions[c["case_id"]] for c in cases}
+    try:
+        _run_main(args, cases, decisions, seeded, client, log_path, env, user_id, metadata, proc)
+    finally:
+        if proc is not None:
+            proc.stop()
+    return 0
+
+
+def _run_main(args, cases, decisions, seeded, client, log_path, env, user_id, metadata, proc) -> None:
+    import cache
+    from api.coach.prompt import PROMPT_VERSION
+
     run(
         cases=cases,
         decisions=decisions,
         warmup_decision_id=seeded["warmup_decision_id"],
         client=client,
         read_events=lambda: logparse.read_events(log_path),
-        clear_cache=lambda: cache.delete_eval_rows(env["DATABASE_URL"], user_id, PROMPT_VERSION,
-                                                   list(decisions.values())),
+        clear_cache=lambda ids: cache.delete_eval_rows(env["DATABASE_URL"], user_id, PROMPT_VERSION, ids),
         reps=args.reps,
         label=args.label,
         date=args.date,
@@ -276,8 +319,8 @@ def main(argv: list[str] | None = None) -> int:
         metadata=metadata,
         results=args.results_dir,
         loadavg=lambda: os.getloadavg()[0],
+        restart_engine=proc.restart if proc is not None else None,
     )
-    return 0
 
 
 if __name__ == "__main__":
