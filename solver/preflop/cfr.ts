@@ -69,10 +69,31 @@ export interface CfrOptions {
   valuer: TerminalValuer;
   /** Discount early iterations (CFR+ style). Off by default for determinism. */
   averageFrom?: number;
+  /**
+   * Solve only the subtree rooted at the node with this action history, e.g.
+   * `"UTG:f,HJ:f,CO:f,BTN:f"` for the SB-vs-BB blind battle (M10E, #9).
+   *
+   * Players who folded on the way in keep a reach of 1 for every class, so
+   * they drop out of every counterfactual product (their prior sums to 1) and
+   * contribute nothing to any terminal. A subtree where only two players are
+   * left is then an ordinary two-player game, and `nashConv` is meaningful on
+   * it — which it is not on the six-player tree.
+   */
+  subtree?: string;
+  /**
+   * CFR+: cumulative regrets are floored at zero after every update, and the
+   * average strategy weights iteration t by t (linear averaging). Converges
+   * far faster than vanilla CFR in practice, and — what M10E needs it for —
+   * does not leave near-indifferent all-in decisions oscillating in the
+   * average. Off by default so every existing result is unchanged.
+   */
+  plus?: boolean;
 }
 
 export interface CfrResult {
   tree: Tree;
+  /** The node the solve started from: `tree.root`, or the `subtree` node. */
+  root: number;
   /** Average strategy per decision node: [classIdx * nActions + actionIdx]. */
   average: Map<number, Float64Array>;
   /** Expected value per player per class, under the average strategy. */
@@ -98,14 +119,35 @@ function regretMatch(regret: Float64Array, nActions: number, out: Float64Array):
   }
 }
 
+/** The node whose action history is exactly `history`. Throws if absent. */
+export function findNode(tree: Tree, history: string): number {
+  const n = tree.nodes.find((x) => x.history === history);
+  if (!n) throw new Error(`no node with history "${history}"`);
+  return n.id;
+}
+
+/** Every node reachable from `root`, in depth-first preorder. */
+export function subtreeNodes(tree: Tree, root: number): number[] {
+  const out: number[] = [];
+  const visit = (id: number) => {
+    out.push(id);
+    const n = tree.nodes[id];
+    if (n.kind === "decision") for (const a of n.actions) visit(n.children[a]);
+  };
+  visit(root);
+  return out;
+}
+
 export function solve(opts: CfrOptions): CfrResult {
   const tree = buildTree();
   const nodes = tree.nodes;
+  const start = opts.subtree === undefined ? tree.root : findNode(tree, opts.subtree);
 
   const regretSum = new Map<number, Float64Array>();
   const strategySum = new Map<number, Float64Array>();
   const strategy = new Map<number, Float64Array>();
-  for (const n of nodes) {
+  for (const id of subtreeNodes(tree, start)) {
+    const n = nodes[id];
     if (n.kind !== "decision") continue;
     const size = N_CLASSES * n.actions.length;
     regretSum.set(n.id, new Float64Array(size));
@@ -227,7 +269,8 @@ export function solve(opts: CfrOptions): CfrResult {
       const base = c * nActions;
       const nodeValue = out[actor][c];
       for (let a = 0; a < nActions; a++) {
-        reg[base + a] += cfReach * (childValues[a][actor][c] - nodeValue);
+        const r = reg[base + a] + cfReach * (childValues[a][actor][c] - nodeValue);
+        reg[base + a] = opts.plus && r < 0 ? 0 : r;
         stratSum[base + a] += weight * reach[actor][c] * sigma[base + a];
       }
     }
@@ -237,12 +280,14 @@ export function solve(opts: CfrOptions): CfrResult {
 
   const ones = () => Float64Array.from({ length: N_CLASSES }, () => 1);
   for (let i = 0; i < opts.iterations; i++) {
-    const w = opts.averageFrom !== undefined && i < opts.averageFrom ? 0 : 1;
-    traverse(tree.root, POS.map(ones), w);
+    const delayed = opts.averageFrom !== undefined && i < opts.averageFrom;
+    const w = delayed ? 0 : opts.plus ? i + 1 - (opts.averageFrom ?? 0) : 1;
+    traverse(start, POS.map(ones), w);
   }
 
   const average = new Map<number, Float64Array>();
-  for (const n of nodes) {
+  for (const id of subtreeNodes(tree, start)) {
+    const n = nodes[id];
     if (n.kind !== "decision") continue;
     const nActions = n.actions.length;
     const sum = strategySum.get(n.id)!;
@@ -258,7 +303,7 @@ export function solve(opts: CfrOptions): CfrResult {
     average.set(n.id, avg);
   }
 
-  return { tree, average, iterations: opts.iterations };
+  return { tree, root: start, average, iterations: opts.iterations };
 }
 
 /** The frequency of each action for one class at one node, as a 0..1 map. */
@@ -278,4 +323,197 @@ export function actionFrequencies(
     out[a] = avg[c * n + i];
   });
   return out;
+}
+
+// ---------------------------------------------------------------------------
+// Evaluating a FIXED strategy: per-action values, and how exploitable it is.
+// ---------------------------------------------------------------------------
+
+export interface NodeEval {
+  /** Per player, per class: the probability that player plays to this node. */
+  reach: Record<Pos, Float64Array>;
+  /**
+   * For the actor only, per class: the value of each action, conditional on
+   * reaching this node holding that class. Index `[classIdx * nActions + a]`.
+   * Chips, net of everything the actor put in over the whole hand.
+   */
+  actionValues: Float64Array;
+  /** Per player, per class: the value of this node, conditional on reaching it. */
+  value: Record<Pos, Float64Array>;
+}
+
+export interface Evaluation {
+  nodes: Map<number, NodeEval>;
+  /** Per player, per class: the value of the hand from `root`, in chips. */
+  rootValue: Record<Pos, Float64Array>;
+}
+
+/**
+ * One walk over a fixed strategy. With `brPlayer` set, that player picks the
+ * best action per class at each of its own nodes instead of following the
+ * strategy — a best response, computed bottom-up from conditional values.
+ *
+ * That bottom-up max IS the best response under the independence
+ * approximation stated at the top of this file: a player's own choices never
+ * change the distribution of the opponent's hand, so each (node, class)
+ * information set can be maximised on its own.
+ */
+function walkFixed(
+  tree: Tree,
+  root: number,
+  strategy: ReadonlyMap<number, Float64Array>,
+  valuer: TerminalValuer,
+  brPlayer: Pos | undefined,
+  record: Map<number, NodeEval> | undefined,
+): Float64Array[] {
+  const playerIdx = new Map<Pos, number>(POS.map((p, i) => [p, i]));
+  const nodes = tree.nodes;
+
+  const visit = (id: number, reach: Float64Array[]): Float64Array[] => {
+    const node = nodes[id];
+    if (node.kind === "terminal") {
+      const t = node.terminal;
+      const normalised = new Map<Pos, Float64Array>();
+      if (t.kind === "allin") {
+        for (const p of t.live) {
+          const r = reach[playerIdx.get(p)!];
+          const v = new Float64Array(N_CLASSES);
+          let s = 0;
+          for (let c = 0; c < N_CLASSES; c++) {
+            v[c] = r[c] * PRIOR[c];
+            s += v[c];
+          }
+          if (s > 0) for (let c = 0; c < N_CLASSES; c++) v[c] /= s;
+          normalised.set(p, v);
+        }
+      }
+      return POS.map((p) => {
+        const opp = t.live.find((x) => x !== p);
+        const oppRange = t.kind === "allin" && opp ? normalised.get(opp) : undefined;
+        const out = new Float64Array(N_CLASSES);
+        for (let c = 0; c < N_CLASSES; c++) out[c] = valuer(t, p, c, oppRange);
+        return out;
+      });
+    }
+
+    const nA = node.actions.length;
+    const actor = playerIdx.get(node.actor)!;
+    const sigma = strategy.get(id);
+    if (!sigma) throw new Error(`no strategy for node ${id} (${node.history})`);
+
+    const child: Float64Array[][] = [];
+    for (let a = 0; a < nA; a++) {
+      const next = reach.slice();
+      const mine = new Float64Array(N_CLASSES);
+      for (let c = 0; c < N_CLASSES; c++) mine[c] = reach[actor][c] * sigma[c * nA + a];
+      next[actor] = mine;
+      child.push(visit(node.children[node.actions[a]], next));
+    }
+
+    // What the others face: the actor's actions marginalised over its range.
+    const marginal = new Float64Array(nA);
+    let total = 0;
+    for (let c = 0; c < N_CLASSES; c++) {
+      const w = reach[actor][c] * PRIOR[c];
+      total += w;
+      for (let a = 0; a < nA; a++) marginal[a] += w * sigma[c * nA + a];
+    }
+    for (let a = 0; a < nA; a++) marginal[a] = total > 0 ? marginal[a] / total : 1 / nA;
+
+    const out = POS.map(() => new Float64Array(N_CLASSES));
+    for (let q = 0; q < POS.length; q++) {
+      for (let c = 0; c < N_CLASSES; c++) {
+        let v = 0;
+        if (q === actor && POS[q] === brPlayer) {
+          v = Number.NEGATIVE_INFINITY;
+          for (let a = 0; a < nA; a++) v = Math.max(v, child[a][q][c]);
+        } else {
+          for (let a = 0; a < nA; a++) {
+            v += (q === actor ? sigma[c * nA + a] : marginal[a]) * child[a][q][c];
+          }
+        }
+        out[q][c] = v;
+      }
+    }
+
+    if (record) {
+      const actionValues = new Float64Array(N_CLASSES * nA);
+      for (let c = 0; c < N_CLASSES; c++) {
+        for (let a = 0; a < nA; a++) actionValues[c * nA + a] = child[a][actor][c];
+      }
+      const byPos = (xs: Float64Array[]) =>
+        Object.fromEntries(POS.map((p, i) => [p, xs[i]])) as Record<Pos, Float64Array>;
+      record.set(id, { reach: byPos(reach), actionValues, value: byPos(out) });
+    }
+    return out;
+  };
+
+  const ones = () => Float64Array.from({ length: N_CLASSES }, () => 1);
+  return visit(root, POS.map(ones));
+}
+
+/**
+ * Per-node, per-class action values and reach under a fixed strategy — what a
+ * pack needs to publish an EV for every action, not only the chosen one.
+ */
+export function evaluate(
+  tree: Tree,
+  root: number,
+  strategy: ReadonlyMap<number, Float64Array>,
+  valuer: TerminalValuer,
+): Evaluation {
+  const nodes = new Map<number, NodeEval>();
+  const v = walkFixed(tree, root, strategy, valuer, undefined, nodes);
+  return {
+    nodes,
+    rootValue: Object.fromEntries(POS.map((p, i) => [p, v[i]])) as Record<Pos, Float64Array>,
+  };
+}
+
+export interface NashConvResult {
+  /** Sum over the players who act of (best-response value - value), chips per hand. */
+  total: number;
+  byPlayer: Partial<Record<Pos, number>>;
+  /** Each acting player's expected value from `root` under the strategy, chips. */
+  value: Partial<Record<Pos, number>>;
+}
+
+/**
+ * How much the players who act in this subtree could gain, in total, by
+ * switching to a best response — NashConv. Zero exactly at a Nash
+ * equilibrium; for a two-player zero-sum game it is twice the usual
+ * "exploitability". Chips per time the subtree is reached.
+ *
+ * Only meaningful on a TWO-PLAYER subtree (see `CfrOptions.subtree`): on the
+ * six-player tree it is still computable but bounds nothing.
+ */
+export function nashConv(
+  tree: Tree,
+  root: number,
+  strategy: ReadonlyMap<number, Float64Array>,
+  valuer: TerminalValuer,
+): NashConvResult {
+  const actors = new Set<Pos>();
+  for (const id of subtreeNodes(tree, root)) {
+    const n = tree.nodes[id];
+    if (n.kind === "decision") actors.add(n.actor);
+  }
+  const expect = (xs: Float64Array) => {
+    let s = 0;
+    for (let c = 0; c < N_CLASSES; c++) s += PRIOR[c] * xs[c];
+    return s;
+  };
+  const base = walkFixed(tree, root, strategy, valuer, undefined, undefined);
+  const byPlayer: Partial<Record<Pos, number>> = {};
+  const value: Partial<Record<Pos, number>> = {};
+  let total = 0;
+  for (const p of actors) {
+    const i = POS.indexOf(p);
+    const br = walkFixed(tree, root, strategy, valuer, p, undefined);
+    const gain = expect(br[i]) - expect(base[i]);
+    byPlayer[p] = gain;
+    value[p] = expect(base[i]);
+    total += gain;
+  }
+  return { total, byPlayer, value };
 }

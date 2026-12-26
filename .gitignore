@@ -57,6 +57,7 @@ solver/ev-all/
 solver/*.log
 solver/ev/
 solver/ev-strat/
+solver/out-m10e/
 
 # Real people's money — the normalised Poker_Tracker export never commits.
 /scripts/data/
