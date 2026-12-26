@@ -65,7 +65,7 @@ def test_run_writes_a_rubric_compatible_file(engine, tmp_path):
 def test_select_cases_keeps_holdout_out_by_default():
     tune = diagnose.select_cases(CASES, "tune")
     assert tune and all(c["split"] == "tune" for c in tune)
-    assert len(diagnose.select_cases(CASES, "all")) == 90
+    assert len(diagnose.select_cases(CASES, "all")) == 120
 
 
 def test_select_cases_fresh_is_the_78_holdout():
@@ -96,10 +96,30 @@ def test_wide_seed_78_reproduces_the_78_sample_exactly():
     assert diagnose.unseen_wide_cases(200, seed=78, cases=CASES) == bes.seen_wide_samples(CASES)[78]
 
 
-def test_new_wide_seed_avoids_every_case_and_every_earlier_wide_sample():
+def test_wide_seed_81_reproduces_the_81_sample_exactly():
     import build_eval_set as bes
 
     sample = diagnose.unseen_wide_cases(200, seed=81, cases=CASES)
+    assert sample == bes.seen_wide_samples(CASES)[81]
+    assert not {c["source_hand_id"] for c in sample} & {c["source_hand_id"] for c in CASES}
+
+
+def test_select_cases_fresh83_is_the_83_split():
+    fresh83 = diagnose.select_cases(CASES, "fresh83")
+    assert len(fresh83) == 30 and all(c["case_id"].startswith("fresh83-") for c in fresh83)
+
+
+def test_default_wide_seed_is_83():
+    import build_eval_set as bes
+
+    assert bes.FRESH83_SEED == 83
+    assert diagnose.DEFAULT_WIDE_SEED == 83
+
+
+def test_new_wide_seed_avoids_every_case_and_every_earlier_wide_sample():
+    import build_eval_set as bes
+
+    sample = diagnose.unseen_wide_cases(200, seed=83, cases=CASES)
     hands = {c["source_hand_id"] for c in sample}
     assert len(hands) == 200
     assert not hands & {c["source_hand_id"] for c in CASES}
@@ -124,3 +144,18 @@ def test_run_stores_the_facts_text_for_the_rubric(engine, tmp_path):
     case = diagnose.wide_cases(1, seed=9)[0]
     data = diagnose.run([case], client, label="d", out=tmp_path / "d.json", modes=("live",), echo=False)
     assert data["cases"][0]["facts_text"].startswith("Decision facts")
+
+
+def test_a_misattributed_cost_is_rejected_shown_and_counted(engine, tmp_path, capsys):
+    fake, client = engine
+    case = next(c for c in CASES if c["case_id"] == "fresh83-preflop-01")
+    fake.queue(
+        FakeResponse.ok(" You raised to 2.5bb, the solver's best option, costing 0.14bb."),
+        FakeResponse.ok(" You raised to 2.5bb, the solver's best option."),
+    )
+    data = diagnose.run([case], client, label="d", out=tmp_path / "d.json", modes=("live",), echo=True)
+    first = data["cases"][0]["live"]["attempts"][0]
+    assert first["ok"] is False and first["misattributed"] == ["0.14bb"]
+    assert data["first_try_rejections"] == {"unmatched": 0, "contradictions": 0, "misattributed": 1,
+                                             "empty": 0, "calls": 1}
+    assert "misattributed=['0.14bb']" in capsys.readouterr().out

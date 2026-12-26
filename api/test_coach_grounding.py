@@ -1272,3 +1272,158 @@ def test_retest_counterfactual_naming_the_chosen_action_is_flagged(text):
 )
 def test_retest_correct_verdict_flags_leak_and_misstep(text):
     assert check(text, A).contradictions, text
+
+
+# --------------------------------------------------------------------------
+# D11 (#83, S1): an option's cost stated without naming that option
+# --------------------------------------------------------------------------
+
+# Preflop BTN Raise, the best option; Fold costs 0.82bb (inside nothing).
+S1_PF = _facts(
+    street="preflop", board=(), hand_class="A5s", board_texture="preflop", position="BTN",
+    pot_bb=None, to_call_bb=None, equity_pct=None, ev_tolerance_bb=0.39,
+    actions=(
+        _act("Fold", "fold", None, None, 0.82),
+        _act("Raise to 2.5bb", "raise", 2.5, None, 0.0, chosen=True, best=True),
+    ),
+)
+# Preflop BB Call, the best option; Fold costs 0.91bb.
+S1_BB = dataclasses.replace(
+    S1_PF, position="BB", hand_class="Q7o",
+    actions=(
+        _act("Fold", "fold", None, None, 0.91),
+        _act("Call", "call", None, None, 0.0, chosen=True, best=True),
+    ),
+)
+# Flop: Raise chosen, tied best with Call; Fold costs 0.8bb.
+S1_TIE = _facts(
+    actions=(
+        _act("Fold", "fold", None, 0.0, 0.8),
+        _act("Call", "call", None, 98.0, 0.0, best=True),
+        _act("Raise to 4.5bb", "raise", 4.5, 2.0, 0.0, chosen=True, best=True),
+    ),
+)
+# Flop: Call chosen (0.3bb, inaccuracy), Fold best, Raise costs 1.2bb.
+S1_NB = _facts(
+    verdict="inaccuracy",
+    actions=(
+        _act("Fold", "fold", None, 60.0, 0.0, best=True),
+        _act("Call", "call", None, 30.0, 0.3, chosen=True),
+        _act("Raise to 4.5bb", "raise", 4.5, 10.0, 1.2),
+    ),
+)
+# Fold's cost equals the to-call amount (1.8bb): the number is not Fold's alone.
+S1_SHARED = _facts(
+    actions=(
+        _act("Fold", "fold", None, 0.0, 1.8),
+        _act("Call", "call", None, 100.0, 0.0, chosen=True, best=True),
+    ),
+)
+# Two other options share one cost: naming either one is enough.
+S1_TWO = _facts(
+    to_call_bb=0.0,
+    actions=(
+        _act("Check", "check", None, 70.0, 0.0, chosen=True, best=True),
+        _act("Bet to 3.6bb", "bet", 3.6, 20.0, 0.25),
+        _act("Bet to 7.3bb", "bet", 7.3, 10.0, 0.25),
+    ),
+)
+S1_UNKNOWN = dataclasses.replace(S1_NB, grading_source="reference")
+# Turn: Fold chosen and best; Call costs 0.25bb, Raise 0.2bb.
+S1_FOLD = _facts(
+    actions=(
+        _act("Fold", "fold", None, 70.0, 0.0, chosen=True, best=True),
+        _act("Call", "call", None, 20.0, 0.25),
+        _act("Raise to 9bb", "raise", 9.0, 10.0, 0.2),
+    ),
+)
+
+S1_CASES = [
+    # --- flagged: the cost is stated, but its option is not named ---
+    ("You raised to 2.5bb, which was the solver's best option, costing 0.82bb.", S1_PF, ["0.82bb"]),
+    ("The solver's best option was to call, as it cost 0.91bb.", S1_BB, ["0.91bb"]),
+    ("You called, and it costs 0.91 big blinds.", S1_BB, ["0.91 big blinds"]),
+    ("You raised to 2.5bb, the best option. It costs only 0.82bb.", S1_PF, ["0.82bb"]),
+    # The named option is the wrong one: Call is best, 0.8bb is Fold's.
+    ("You raised to 4.5bb, one of the best options; calling would cost 0.8bb.", S1_TIE, ["0.8bb"]),
+    # Raise's cost moved onto the chosen Call.
+    ("You called, costing 1.2bb, an inaccuracy.", S1_NB, ["1.2bb"]),
+    ("You raised to 2.5bb, costing 0.82bb", S1_PF, ["0.82bb"]),  # no full stop
+    ("You raised to 4.5bb! Calling was best? It costs 0.8bb.", S1_TIE, ["0.8bb"]),
+    # Reversed: the owner is named only as the baseline ("more than Fold").
+    ("The solver's best option was to Call, costing 0.91bb more than Fold.", S1_BB, ["0.91bb"]),
+    ("You called, costing 0.91bb more than folding.", S1_BB, ["0.91bb"]),
+    # "less than <option>" is true ("Call cost 0.91bb less than folding").
+    ("You called, which cost 0.91bb less than folding.", S1_BB, []),
+    # "compared with" can be either way round, so it is left alone.
+    ("Calling cost 0.91bb compared with Fold.", S1_BB, []),
+    ("This is a big loss compared to folding, which would have cost 0.91bb.", S1_BB, []),
+    # "saves" on a best action is true against every other option (v4's Why line).
+    ("You raised to 2.5bb, saving 0.82bb.", S1_PF, []),
+    ("Raising saved you 0.82bb, the solver's best option.", S1_PF, []),
+    ("You called; it saves 0.91bb compared with folding.", S1_BB, []),
+    ("You folded, saving 0.2bb compared with raising.", S1_FOLD, []),
+    ("You folded, saving 0.2bb.", S1_FOLD, []),
+    # ... but naming the wrong option is still wrong: against Call it saves 0.25bb.
+    ("You folded, saving 0.2bb compared with Call.", S1_FOLD, ["0.2bb"]),
+    ("You folded, the best option, saving 0.25bb compared with Call.", S1_FOLD, []),
+    # ... and a chosen action that was not best saves nothing.
+    ("You called, saving 1.2bb.", S1_NB, ["1.2bb"]),
+    # Known false positive: the option is named only in the sentence before.
+    ("Fold was the other option. It would cost 0.82bb.", S1_PF, ["0.82bb"]),
+    # --- passes ---
+    ("You raised to 2.5bb, the solver's best option; Fold would cost 0.82bb more.", S1_PF, []),
+    ("You raised to 2.5bb. Fold would cost 0.82bb more than Raise to 2.5bb.", S1_PF, []),
+    ("Fold would cost 0.82bb more than raising, so you raised.", S1_PF, []),
+    ("Folding would have cost 0.82bb, so raising was the solver's best option.", S1_PF, []),
+    ("You called; laying it down would cost 0.91bb.", S1_BB, []),
+    ("You raised to 4.5bb, one of the best options; folding would cost 0.8bb.", S1_TIE, []),
+    ("You called, which costs 0.3bb against the best option; raising would cost 1.2bb.", S1_NB, []),
+    ("You called, which costs 0.3bb against the best option, an inaccuracy.", S1_NB, []),
+    # Pot, to-call and label amounts are not option costs.
+    ("You raised to 4.5bb into a 7.3bb pot, facing 1.8bb.", S1_TIE, []),
+    # A value that is also another fact (to-call 1.8bb) is ambiguous, never flagged.
+    ("You called the 1.8bb bet, the solver's best option.", S1_SHARED, []),
+    ("You checked, the best option; betting would cost 0.25bb.", S1_TWO, []),
+    ("You checked, the best option, which cost 0.25bb.", S1_TWO, ["0.25bb"]),
+    # No numbers, or EV unknown: nothing to attribute.
+    ("You raised to 2.5bb, the solver's best option.", S1_PF, []),
+    ("You called; this was graded against reference ranges.", S1_UNKNOWN, []),
+]
+
+
+@pytest.mark.parametrize("text, facts, expected", S1_CASES)
+def test_misattributed_option_costs(text, facts, expected):
+    result = check(text, facts)
+    assert result.misattributed == expected
+    if expected:
+        assert not result.ok
+        assert not result.unmatched  # the number itself is a real fact
+
+
+def test_misattribution_is_reported_separately_from_numbers_and_verdict():
+    result = check("You raised to 2.5bb, the best option, costing 0.82bb.", S1_PF)
+    assert result == GroundingResult(ok=False, unmatched=[], contradictions=[], misattributed=["0.82bb"])
+
+
+def test_misattribution_check_still_runs_with_the_verdict_check_off():
+    # verdict_check=False is #56's numbers-only mode; attribution is checked there too.
+    result = check("You raised to 2.5bb, costing 0.82bb.", S1_PF, verdict_check=False)
+    assert result.misattributed == ["0.82bb"] and not result.ok
+
+
+def test_ground_retries_a_misattributed_cost_then_uses_the_good_retry():
+    texts = iter([
+        "You raised to 2.5bb, the solver's best option, costing 0.82bb.",
+        "You raised to 2.5bb, the solver's best option; Fold would cost 0.82bb more.",
+    ])
+    text, source = ground(lambda attempt: next(texts), S1_PF, "live")
+    assert source == "llm_retry"
+    assert "Fold would cost" in text
+
+
+@pytest.mark.parametrize("facts", [S1_PF, S1_BB, S1_TIE, S1_NB, S1_SHARED, S1_TWO, S1_UNKNOWN, S1_FOLD, A, Ab, R])
+@pytest.mark.parametrize("mode", ["live", "review"])
+def test_templates_never_misattribute(facts, mode):
+    result = check(template_explanation(facts, mode), facts)
+    assert result.misattributed == [] and result.ok

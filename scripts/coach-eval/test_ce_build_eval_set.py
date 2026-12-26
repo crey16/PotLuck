@@ -163,7 +163,7 @@ def test_committed_eval_set_is_valid_on_its_own():
     manifest = json.loads(COMMITTED.read_text("utf8"))
     for case in manifest["cases"]:
         _check_case_against_pack(case)
-    assert len(manifest["cases"]) == 90
+    assert len(manifest["cases"]) == 120
 
 
 # --------------------------------------------------------------------------
@@ -182,7 +182,7 @@ def _fresh(full):
 
 def test_full_manifest_keeps_the_61_cases_byte_for_byte(manifest, full):
     assert full["cases"][:30] == manifest["cases"]
-    assert full["format"] == "coach-eval-set:v3"
+    assert full["format"] == "coach-eval-set:v4"
     assert full["seed"] == bes.DEFAULT_SEED
 
 
@@ -199,7 +199,7 @@ def test_fresh_holdout_is_thirty_cases_on_hands_61_never_saw(full):
 
 def test_fresh_case_ids_never_collide_with_the_61_ids(full):
     ids = [c["case_id"] for c in full["cases"]]
-    assert len(set(ids)) == 90
+    assert len(set(ids)) == len(full["cases"]) == 120
     assert all(c["case_id"].startswith("fresh-") for c in _fresh(full))
 
 
@@ -245,9 +245,10 @@ def test_full_manifest_keeps_the_first_60_cases_byte_for_byte():
 def test_fresh81_is_thirty_cases_on_hands_no_earlier_case_or_sample_used(full):
     fresh81 = _fresh81(full)
     assert len(fresh81) == 30
-    assert full["cases"][60:] == fresh81
+    assert full["cases"][60:90] == fresh81
     earlier = full["cases"][:60]
     samples = bes.seen_wide_samples(earlier)
+    # Without the fresh81 cases there is no #81 wide sample to rebuild.
     assert sorted(samples) == [78, 200]
     seen = {c["source_hand_id"] for c in earlier}
     for sample in samples.values():
@@ -303,3 +304,92 @@ def test_committed_eval_set_matches_the_builder_while_the_fixture_is_unchanged(f
     if recorded != current:
         pytest.skip("fixture changed since the eval set was built; the committed set stands")
     assert committed == bes.dumps(full)
+
+
+# --------------------------------------------------------------------------
+# #83: a third fresh split, on hands no earlier case or wide sample used
+# --------------------------------------------------------------------------
+
+#: sha256 of ``dumps({"cases": cases[:90]})`` for the eval set #81 committed.
+EXPECTED_FIRST_90_SHA256 = "a12af76cd0bba5d7b73676ac951644bb7197107c49a695447d1a4d44d5c20feb"
+
+
+def _fresh83(full):
+    return [c for c in full["cases"] if c["split"] == "fresh83"]
+
+
+def test_full_manifest_keeps_the_first_90_cases_byte_for_byte(full):
+    for cases in (json.loads(COMMITTED.read_text("utf8"))["cases"][:90], full["cases"][:90]):
+        digest = hashlib.sha256(bes.dumps({"cases": cases}).encode()).hexdigest()
+        assert digest == EXPECTED_FIRST_90_SHA256
+
+
+def test_seen_wide_samples_rebuild_the_81_sample_as_it_was_drawn(full):
+    first_90 = full["cases"][:90]
+    samples = bes.seen_wide_samples(first_90)
+    assert sorted(samples) == [78, 81, 200]
+    exclude = {c["source_hand_id"] for c in first_90}
+    exclude |= {c["source_hand_id"] for c in samples[200]} | {c["source_hand_id"] for c in samples[78]}
+    assert samples[81] == bes.wide_cases(200, seed=81, exclude=exclude)
+    # Later splits must not move any of them.
+    assert bes.seen_wide_samples(full["cases"]) == samples
+
+
+def test_fresh83_is_thirty_cases_on_hands_no_earlier_case_or_sample_used(full):
+    fresh83 = _fresh83(full)
+    assert len(fresh83) == 30
+    assert full["cases"][90:] == fresh83
+    earlier = full["cases"][:90]
+    samples = bes.seen_wide_samples(earlier)
+    seen = {c["source_hand_id"] for c in earlier}
+    for sample in samples.values():
+        assert len(sample) == 200
+        seen |= {c["source_hand_id"] for c in sample}
+    hands = {c["source_hand_id"] for c in fresh83}
+    assert len(hands) == 30
+    assert not hands & seen
+
+
+def test_fresh83_ids_and_quotas(full):
+    fresh83 = _fresh83(full)
+    assert all(c["case_id"].startswith("fresh83-") for c in fresh83)
+    pre = [c for c in fresh83 if c["street"] == "preflop"]
+    assert sorted(c["preflop_slot"] for c in pre) == sorted(s[0] for s in bes.PREFLOP_SLOTS)
+    post = _postflop(fresh83)
+    assert Counter(c["street"] for c in post) == {"flop": 8, "turn": 8, "river": 8}
+    assert Counter(c["verdict"] for c in post) == {"correct": 10, "inaccuracy": 7, "blunder": 7}
+    correct = [c for c in post if c["verdict"] == "correct"]
+    assert sum(c["chosen_is_best"] for c in correct) >= 3
+    assert sum(not c["chosen_is_best"] for c in correct) >= 2
+
+
+def test_fresh83_cases_regrade_and_follow_the_branch(full):
+    for case in _fresh83(full):
+        _check_case_against_pack(case)
+
+
+def test_full_manifest_records_the_fresh83_build(full):
+    assert full["format"] == "coach-eval-set:v4"
+    assert full["fresh83"]["seed"] == bes.FRESH83_SEED == 83
+    assert full["fresh83"]["excludes"] == [
+        "the 30 #61 cases", "the 30 #78 fresh cases", "the 30 #81 fresh81 cases",
+        f"the #61 wide sample (seed {bes.SEEN_WIDE_SEED})", f"the #78 wide sample (seed {bes.FRESH_SEED})",
+        f"the #81 wide sample (seed {bes.FRESH81_SEED})",
+    ]
+    assert "pack hands" in full["fresh83"]["hand_pool"]
+    assert full["fresh81"]["seed"] == bes.FRESH81_SEED
+
+
+def test_pack_hands_is_seeded_fixture_shaped_and_skips_excluded_hands():
+    exclude = {ps.source_hand_id("6s5d4h", i) for i in range(200)}
+    a = bes.pack_hands(12, seed=5, exclude=exclude)
+    assert a == bes.pack_hands(12, seed=5, exclude=exclude)
+    hands = [h["source_hand_id"] for h in a["hands"]]
+    assert len(set(hands)) == 12 and not set(hands) & exclude
+    for hand in a["hands"]:
+        steps = hand["steps"]
+        assert steps[0]["node_path"] == "preflop" and steps[0]["action"] in ("r", "c")
+        assert steps[1]["node_path"] == "root"
+    # Every candidate built from the pool regrades against the pack.
+    for case in bes.postflop_candidates(a)[:40]:
+        _check_case_against_pack(case)

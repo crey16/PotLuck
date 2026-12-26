@@ -99,7 +99,12 @@ action and the verdict in words ("tell the player that they bet 6bb and that
 this was a blunder"), no longer adds "not Fold", and ends "Add no other
 reason". When the player's action was best, the Why line also names the
 cheapest other option and its cost ("Fold would cost 2.07bb"), so the model has
-a real fact to explain. Live notes may run to 64 tokens, reviews to 120.
+a real fact to explain. A v4 draft (#83) that reworded this line ("it saves
+2.07bb compared with Fold") and listed the verdict separately was measured and
+not shipped: it grounded more often, but a blind rubric on fresh hands scored it
+lower, because it more often wrote "the best option was Fold, as it costs
+0.95bb" (the player's own cost put on the best option). See
+`scripts/coach-eval/results/2026-12-25-prompt-v4.md`. Live notes may run to 64 tokens, reviews to 120.
 
 ## Grounding, retry, template
 
@@ -110,7 +115,18 @@ unchecked (`api/coach/grounding.py`):
    right unit (a percentage against equity or a frequency, big blinds against
    pots and losses). Card names, hand notation and poker jargon ("3-bet",
    "two pair") are not counted as numbers. The reply also must not contradict
-   the verdict (calling a blunder "correct", for example).
+   the verdict (calling a blunder "correct", for example). Since #83 a cost
+   must also sit on the right option: if a number is what *another* option
+   costs (and nothing else that is shown), the sentence it is in must name that
+   option, so "You raised to 2.5bb, the best option, costing 0.82bb" (0.82bb
+   being Fold's cost) is rejected. An option named only after "more than" does
+   not count, so "Call, costing 0.91bb more than Fold" is rejected too. The
+   check is deliberately narrow: on the 2,581 earlier eval texts it flagged
+   46, and every one we read put a cost on the wrong option. Its known
+   false positive (the option named only in the previous sentence) costs one
+   retry, at worst the template. It only covers costs of options that are
+   neither chosen nor best, so "the best option was Fold, as it costs 0.95bb"
+   (the player's own cost) still passes.
 2. If it fails, **one retry** runs with a new seed (same seed would repeat the
    same text).
 3. If that fails too, a **deterministic template** built only from the facts

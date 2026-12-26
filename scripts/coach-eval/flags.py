@@ -1,8 +1,8 @@
 """Invented-reasoning flags (Plan D9): phrases a grounded text can still contain.
 
 The facts never mention other players, the table, odds, bluffs, reads or
-"always", and the hand is heads-up, so any of these in a coach text is a
-reason the model made up. "should" is flagged only on a decision the player
+"always", never give one option its own equity (#83), and the hand is
+heads-up, so any of these in a coach text is a reason the model made up. "should" is flagged only on a decision the player
 got right (correct/acceptable, or the best option), where it reads as an
 instruction to do what they already did. Only model output is scanned.
 """
@@ -20,6 +20,15 @@ PATTERNS: dict[str, re.Pattern[str]] = {
     "gto": re.compile(r"\bGTO\b", re.I),
     "reads": re.compile(r"\b(?:no|without|any|your|a|the)\s+reads?\s+(?:on|about)\b|\b(?:without|no|have)\s+reads\b", re.I),
     "always": re.compile(r"\balways\b", re.I),
+    # #83 N1: equity is the hand's, whatever the player does; the facts never
+    # give an option its own equity, so "the equity of calling" is invented.
+    "equity_by_option": re.compile(
+        r"\bequity\s+of\s+(?:the\s+)?(?:check|call|fold|bet|rais|all)\w*"
+        r"|\b(?:check|call|fold|bet|rais)\w*\s+(?:is|was)\b[^.]*\bwith\s+(?:a\s+)?\d+(?:\.\d+)?%\s+equity"
+        r"|\bequity\b[^.]{0,40}\b(?:higher|lower)\s+than\b"
+        r"|\b(?:they|both|each)\s+(?:both\s+)?ha(?:ve|s)\s+(?:a\s+)?\d+(?:\.\d+)?%\s+equity",
+        re.I,
+    ),
 }
 _SHOULD = re.compile(r"\bshould\b", re.I)
 _RIGHT = {"correct", "acceptable"}

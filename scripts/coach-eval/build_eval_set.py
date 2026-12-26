@@ -50,7 +50,7 @@ OUT = HERE / "eval-set.json"
 DEFAULT_SEED = 61
 MAX_ATTEMPTS = 500
 FORMAT = "coach-eval-set:v1"
-FULL_FORMAT = "coach-eval-set:v3"
+FULL_FORMAT = "coach-eval-set:v4"
 #: #78's fresh holdout: its seed, and the seed of #61's 200-decision wide
 #: sample, whose hands the fresh holdout must also avoid.
 FRESH_SEED = 78
@@ -59,6 +59,9 @@ SEEN_WIDE_N = 200
 #: #81's second fresh split: on hands that no earlier case and neither
 #: earlier wide sample (seeds 200 and 78) used.
 FRESH81_SEED = 81
+#: #83's third fresh split: on hands that no earlier case and none of the
+#: three earlier wide samples (seeds 200, 78 and 81) used.
+FRESH83_SEED = 83
 STREETS = ("flop", "turn", "river")
 
 
@@ -407,14 +410,51 @@ def seen_wide_samples(cases: list[dict]) -> dict[int, list[dict]]:
     """The wide samples earlier issues read, rebuilt exactly as each was drawn.
 
     #61's (seed 200) skipped #61's 30 cases; #78's (seed 78, ``diagnose.py
-    --wide 200``) skipped those, the 30 ``fresh`` cases and #61's sample.
-    Later splits in ``cases`` do not move either sample.
+    --wide 200``) skipped those, the 30 ``fresh`` cases and #61's sample;
+    #81's (seed 81) skipped all 90 cases up to ``fresh81`` and both earlier
+    samples. The #81 sample is only rebuilt when ``cases`` holds the
+    ``fresh81`` split it was drawn around. Later splits in ``cases`` do not
+    move any of them.
     """
     first = [c for c in cases if c["split"] in ("tune", "holdout")]
     up_to_78 = [c for c in cases if c["split"] in ("tune", "holdout", "fresh")]
+    up_to_81 = [c for c in cases if c["split"] in ("tune", "holdout", "fresh", "fresh81")]
     w200 = wide_cases(SEEN_WIDE_N, seed=SEEN_WIDE_SEED, exclude=_hands(first))
     w78 = wide_cases(SEEN_WIDE_N, seed=FRESH_SEED, exclude=_hands(up_to_78) | _hands(w200))
-    return {SEEN_WIDE_SEED: w200, FRESH_SEED: w78}
+    out = {SEEN_WIDE_SEED: w200, FRESH_SEED: w78}
+    if any(c["split"] == "fresh81" for c in cases):
+        out[FRESH81_SEED] = wide_cases(
+            SEEN_WIDE_N, seed=FRESH81_SEED, exclude=_hands(up_to_81) | _hands(w200) | _hands(w78)
+        )
+    return out
+
+
+#: How many unseen pack hands #83's split draws from. By #83 only 26 of the
+#: fixture's 120 hands were unseen, too few for 30 cases on distinct hands.
+PACK_POOL_N = 120
+
+
+def pack_hands(n: int, *, seed: int, exclude: set[str]) -> dict:
+    """A fixture-shaped pool of ``n`` pack hands no excluded hand is in (seeded).
+
+    Each hand's steps are the line a fixture hand would record: the
+    continuing preflop action (BTN raise, BB call), then the most frequent
+    action (lowest index on a tie) at each hero node until a terminal.
+    ``postflop_candidates`` then offers every action at every node on that
+    line, exactly as it does for the fixture.
+    """
+    rng = random.Random(f"pack:{seed}")
+    flops = [(e["flop"], e["instances"]) for e in ps.load_manifest()["flops"]]
+    universe = [ps.source_hand_id(flop, index) for flop, count in flops for index in range(count)]
+    pool = [hand_id for hand_id in universe if hand_id not in exclude]
+    hands = []
+    for hand_id in sorted(rng.sample(pool, n)):
+        flop, index = ps.parse_source_hand_id(hand_id)
+        _, instance = ps.get_hand(flop, index)
+        preflop = "r" if instance["hero"] == 1 else "c"
+        steps = [{"node_path": "preflop", "action": preflop}, *_continue(instance, "")]
+        hands.append({"source_hand_id": hand_id, "steps": steps})
+    return {"hands": hands}
 
 
 def build_fresh(fixture: dict, exclude: set[str], *, seed: int = FRESH_SEED,
@@ -448,7 +488,7 @@ def build_fresh(fixture: dict, exclude: set[str], *, seed: int = FRESH_SEED,
 
 
 def build_manifest(fixture: dict) -> dict:
-    """The committed eval set: #61's 30 cases, #78's 30 ``fresh`` cases, #81's 30 ``fresh81``."""
+    """The committed eval set: #61's 30, #78's 30 ``fresh``, #81's 30 ``fresh81``, #83's 30 ``fresh83``."""
     manifest = build(fixture, seed=DEFAULT_SEED)
     seen = {c["source_hand_id"] for c in manifest["cases"]}
     seen |= {c["source_hand_id"] for c in wide_cases(SEEN_WIDE_N, seed=SEEN_WIDE_SEED, exclude=seen)}
@@ -464,8 +504,9 @@ def build_manifest(fixture: dict) -> dict:
     # #81: every earlier case and both earlier wide samples have been read.
     earlier = manifest["cases"]
     exclude = _hands(earlier)
-    for sample in seen_wide_samples(earlier).values():
-        exclude |= _hands(sample)
+    seen = seen_wide_samples(earlier)
+    for seed in (SEEN_WIDE_SEED, FRESH_SEED):
+        exclude |= _hands(seen[seed])
     fresh81, attempt81 = build_fresh(fixture, exclude, seed=FRESH81_SEED, split="fresh81")
     manifest["cases"] = earlier + fresh81
     manifest["fresh81"] = {
@@ -476,6 +517,26 @@ def build_manifest(fixture: dict) -> dict:
             f"the #61 wide sample (seed {SEEN_WIDE_SEED})", f"the #78 wide sample (seed {FRESH_SEED})",
         ],
         "note": "split 'fresh81' is #81's holdout; 'fresh' was read in #78",
+    }
+    # #83: all 90 cases and the three earlier wide samples have been read.
+    earlier = manifest["cases"]
+    exclude = _hands(earlier)
+    for sample in seen_wide_samples(earlier).values():
+        exclude |= _hands(sample)
+    pool = pack_hands(PACK_POOL_N, seed=FRESH83_SEED, exclude=exclude)
+    fresh83, attempt83 = build_fresh(pool, exclude, seed=FRESH83_SEED, split="fresh83")
+    manifest["cases"] = earlier + fresh83
+    manifest["fresh83"] = {
+        "seed": FRESH83_SEED,
+        "attempt": attempt83,
+        "excludes": [
+            "the 30 #61 cases", "the 30 #78 fresh cases", "the 30 #81 fresh81 cases",
+            f"the #61 wide sample (seed {SEEN_WIDE_SEED})", f"the #78 wide sample (seed {FRESH_SEED})",
+            f"the #81 wide sample (seed {FRESH81_SEED})",
+        ],
+        "hand_pool": f"{PACK_POOL_N} unseen pack hands drawn with seed {FRESH83_SEED} "
+        "(pack_hands); only 26 fixture hands were left unseen",
+        "note": "split 'fresh83' is #83's holdout; 'fresh81' was read in #81",
     }
     return manifest
 

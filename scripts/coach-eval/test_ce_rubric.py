@@ -97,3 +97,10 @@ def test_entries_prefer_facts_stored_with_the_case():
     ]}
     out = rubric.entries_from_run(run, facts=lambda case_id: 1 / 0)
     assert [e["facts_text"] for e in out] == ["stored facts", "stored facts"]
+
+
+def test_export_split_choices_include_fresh83(tmp_path, monkeypatch):
+    with pytest.raises(SystemExit) as err:
+        rubric.main(["export", "--split", "nosuch"])
+    assert err.value.code == 2
+    assert "fresh83" in rubric.SPLITS

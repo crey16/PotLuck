@@ -42,6 +42,8 @@ from api.coach.service import MAX_TEXT_CHARS  # noqa: E402
 
 LOCAL = HERE / ".local"
 GENERATE_TIMEOUT_S = 30.0
+#: Seeds 200, 78 and 81 have been read (#61, #78, #81); #83 reads seed 83.
+DEFAULT_WIDE_SEED = build_eval_set.FRESH83_SEED
 SOURCES = ("llm", "llm_retry")
 
 
@@ -63,6 +65,7 @@ def diagnose_case(case: dict, mode: str, engine: EngineClient, *, timeout: float
             "ok": result.ok,
             "unmatched": result.unmatched,
             "contradictions": result.contradictions,
+            "misattributed": result.misattributed,
             "empty": result.empty,
             "finish_reason": reply.finish_reason,
             "prompt_tokens": reply.prompt_tokens,
@@ -83,6 +86,8 @@ def print_case(case: dict, mode: str, result: dict) -> None:
             print(f"  ok   (seed {a['seed']}): {a['text']}")
         else:
             reasons = f"unmatched={a['unmatched']} contradictions={a['contradictions']}"
+            if a.get("misattributed"):
+                reasons += f" misattributed={a['misattributed']}"
             if a["empty"]:
                 reasons += " empty"
             print(f"  REJECTED (seed {a['seed']}, {a['finish_reason']}): {a['text'] or a['raw']!r}")
@@ -101,9 +106,9 @@ wide_cases = build_eval_set.wide_cases
 def unseen_wide_cases(n: int, *, seed: int, cases: list[dict]) -> list[dict]:
     """A wide sample on hands no eval case and no earlier wide check has used.
 
-    Seeds 200 (#61) and 78 (#78) have been read: asking for one of them
-    rebuilds that sample exactly as it was drawn (``n`` must be 200). Any
-    other seed also skips both of them.
+    Seeds 200 (#61), 78 (#78) and 81 (#81) have been read: asking for one of
+    them rebuilds that sample exactly as it was drawn (``n`` must be 200).
+    Any other seed also skips all of them.
     """
     seen = build_eval_set.seen_wide_samples(cases)
     if seed in seen:
@@ -130,10 +135,26 @@ def _sample(case: dict, mode: str, result: dict) -> dict:
     }
 
 
+def first_try_rejections(rows: list[dict], modes: tuple[str, ...]) -> dict:
+    """First attempts rejected, by reason (a text can fail for several)."""
+    out = {"unmatched": 0, "contradictions": 0, "misattributed": 0, "empty": 0, "calls": 0}
+    for row in rows:
+        for mode in modes:
+            attempts = row[mode]["attempts"]
+            if not attempts:
+                continue
+            out["calls"] += 1
+            first = attempts[0]
+            for key in ("unmatched", "contradictions", "misattributed", "empty"):
+                out[key] += bool(first.get(key))
+    return out
+
+
 def run(cases: list[dict], engine: EngineClient, *, label: str, out: Path,
         modes: tuple[str, ...] = ("live", "review"), echo: bool = True) -> dict:
     import flags
     import swaps
+    import verdicts
 
     rows, samples = [], []
     for case in cases:
@@ -154,6 +175,8 @@ def run(cases: list[dict], engine: EngineClient, *, label: str, out: Path,
         "summary": metrics.block(samples),
         "flags": flags.count([s for s in samples if s["source"] != "template"]),
         "swaps": swaps.count([s for s in samples if s["source"] != "template"]),
+        "first_try_rejections": first_try_rejections(rows, modes),
+        "verdicts": verdicts.count([s for s in samples if s["source"] != "template"]),
         "cases": rows,
     }
     out.parent.mkdir(parents=True, exist_ok=True)
@@ -167,11 +190,12 @@ def main(argv: list[str] | None = None) -> int:
 
     parser = argparse.ArgumentParser(description="Diagnose coach texts in-process (tuning only).")
     parser.add_argument("--label", required=True, help="e.g. v1, draft1")
-    parser.add_argument("--split", choices=("tune", "holdout", "fresh", "fresh81", "all"), default="tune")
+    parser.add_argument("--split", choices=("tune", "holdout", "fresh", "fresh81", "fresh83", "all"),
+                        default="tune")
     parser.add_argument("--wide", type=int, default=0, help="N random pack decisions instead")
-    parser.add_argument("--wide-seed", type=int, default=build_eval_set.FRESH81_SEED,
-                        help="seed of the wide sample (200 and 78 rebuild #61's and #78's samples; "
-                        "any other seed skips both)")
+    parser.add_argument("--wide-seed", type=int, default=DEFAULT_WIDE_SEED,
+                        help="seed of the wide sample (200, 78 and 81 rebuild #61's, #78's and #81's "
+                        "samples; any other seed skips all three)")
     parser.add_argument("--mode", choices=("live", "review", "both"), default="both")
     parser.add_argument("--engine-url", default=os.environ.get("ENGINE_URL", "http://127.0.0.1:8090"))
     parser.add_argument("--key-file", type=Path, help="file holding ENGINE_API_KEY (mode 600)")
@@ -201,7 +225,9 @@ def main(argv: list[str] | None = None) -> int:
           f"{s['grounded_first_pct']}%, after retry {s['grounded_after_retry_pct']}%, "
           f"template {s['template_pct']}%, length-capped {s['finish_length']}; "
           f"flags {data['flags']['flagged_texts']}/{data['flags']['texts']}, "
-          f"action swaps {data['swaps']['swapped_texts']}/{data['swaps']['texts']}")
+          f"action swaps {data['swaps']['swapped_texts']}/{data['swaps']['texts']}; "
+          f"verdict missing {data['verdicts']['missing_verdict']}/{data['verdicts']['texts']}; "
+          f"first tries rejected {data['first_try_rejections']}")
     return 0
 
 

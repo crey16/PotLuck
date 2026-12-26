@@ -149,3 +149,80 @@ def test_main_writes_to_the_named_file_and_never_over_the_dated_one(tmp_path, mo
                         "--name", "2026-12-26-prompt-v3"]) == 0
     assert (tmp_path / "2026-12-26.md").read_text() == "old report\n"
     assert (tmp_path / "2026-12-26-prompt-v3.md").read_text().startswith("# Coach eval: v2 vs v3")
+
+
+# --------------------------------------------------------------------------
+# #83: cost misattributions in the before/after table
+# --------------------------------------------------------------------------
+
+from api.coach.facts import ActionFact, DecisionFacts  # noqa: E402
+
+_PF = DecisionFacts(
+    decision_id="x", street="preflop", board=(), hand_class="A5s", board_texture="preflop",
+    position="BTN", pot_bb=None, to_call_bb=None, equity_pct=None, ev_tolerance_bb=0.39,
+    verdict="correct", grading_source="solver", alternatives_complete=True,
+    actions=(
+        ActionFact("Fold", "fold", None, None, 0.82, False, False),
+        ActionFact("Raise to 2.5bb", "raise", 2.5, None, 0.0, True, True),
+    ),
+)
+
+
+def test_before_after_table_counts_cost_misattributions(monkeypatch):
+    monkeypatch.setattr(report, "_facts_for", lambda case_id: _PF)
+    before, after = make_run("v3"), make_run("v4")
+    before["cases"][0]["live"]["text"] = "You raised to 2.5bb, the best option, costing 0.82bb."
+    after["cases"][0]["live"]["text"] = "You raised to 2.5bb, the best option; Fold would cost 0.82bb more."
+    md = report.render_comparison(before, after)
+    assert "| cost misattributions shown (auto) | 1/4 | 0/4 |" in md
+
+
+def test_before_after_table_counts_first_tries_rejected_for_misattribution(monkeypatch):
+    monkeypatch.setattr(report, "_facts_for", lambda case_id: None)
+    before, after = make_run("v3"), make_run("v4")
+    before["samples"][0]["grounding_failures"] = [
+        {"attempt": 0, "unmatched": [], "contradictions": [], "misattributed": ["0.82bb"]}]
+    before["samples"][1]["grounding_failures"] = [
+        {"attempt": 0, "unmatched": ["9bb"], "contradictions": []}]  # pre-#83 log line
+    md = report.render_comparison(before, after)
+    assert "| first tries rejected: wrong-option cost | 1/4 | 0/4 |" in md
+    assert "| first tries rejected: number not a fact | 1/4 | 0/4 |" in md
+    assert "| first tries rejected: verdict contradiction | 0/4 | 0/4 |" in md
+
+
+def test_misattribution_count_skips_cases_without_facts(monkeypatch):
+    monkeypatch.setattr(report, "_facts_for", lambda case_id: None)
+    md = report.render_comparison(make_run("v3"), make_run("v4"))
+    assert "| cost misattributions shown (auto) | 0/4 | 0/4 |" in md
+
+
+def test_facts_for_reads_the_committed_eval_set():
+    facts = report._facts_for("fresh83-preflop-01")
+    assert facts is not None and facts.street == "preflop"
+    assert report._facts_for("no-such-case") is None
+
+
+def test_before_after_table_counts_texts_that_never_state_the_verdict(monkeypatch):
+    monkeypatch.setattr(report, "_facts_for", lambda case_id: None)
+    before, after = make_run("v3"), make_run("v4")
+    after["cases"][1]["live"]["text"] = "You checked, a blunder."  # river-02 is a blunder
+    md = report.render_comparison(before, after)
+    # make_run's correct case texts never say "correct"; its blunder texts never say "blunder".
+    assert "| verdict not stated (auto) | 4/4 | 3/4 |" in md
+
+
+def test_misattributions_works_when_run_as_a_script():
+    # report.py runs as `python report.py` with only this folder on sys.path;
+    # the D11 check must still import (#83: it raised ModuleNotFoundError).
+    import subprocess
+    import sys
+    from pathlib import Path
+
+    here = Path(__file__).resolve().parent
+    out = subprocess.run(
+        [sys.executable, "-I", "-c",
+         "import sys; sys.path.insert(0, '.'); import report; "
+         "print(report._misattributions({'cases': []}))"],
+        cwd=here, capture_output=True, text=True,
+    )
+    assert out.returncode == 0, out.stderr
