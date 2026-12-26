@@ -17,12 +17,23 @@ _WORDS = {
 }
 
 
-def missing(text: str | None, verdict: str) -> bool:
+_BEST = re.compile(r"\bbest\b", re.I)
+
+
+def missing(text: str | None, verdict: str, *, chosen_is_best: bool = False) -> bool:
+    """True when ``text`` never states ``verdict``.
+
+    On a best action graded correct, "the solver's best option" states it.
+    """
     pattern = _WORDS.get(verdict)
-    return bool(text) and pattern is not None and not pattern.search(text)
+    if not text or pattern is None or pattern.search(text):
+        return False
+    return not (verdict == "correct" and chosen_is_best and _BEST.search(text))
 
 
 def count(samples: list[dict]) -> dict:
-    """``{"texts", "missing_verdict"}`` over samples with ``text`` and ``verdict``."""
+    """``{"texts", "missing_verdict"}`` over samples with ``text``, ``verdict`` (and ``chosen_is_best``)."""
     texts = [x for x in samples if x.get("text")]
-    return {"texts": len(texts), "missing_verdict": sum(missing(x["text"], x["verdict"]) for x in texts)}
+    return {"texts": len(texts),
+            "missing_verdict": sum(missing(x["text"], x["verdict"], chosen_is_best=bool(x.get("chosen_is_best")))
+                                   for x in texts)}

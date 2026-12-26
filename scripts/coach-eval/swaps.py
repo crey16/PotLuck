@@ -6,7 +6,8 @@ A claim about the player's action is any of:
 
 * "you (have|'ve|just) <past>" and "you chose/decided to <action>";
 * present tense "you <action>" ("You check here"), unless a condition
-  introduces it ("if you check", "when you fold");
+  introduces it ("if you check", "when you fold") or it is the object of
+  make/let/allow/force ("doesn't make you fold");
 * "your <action>" ("Your check was a blunder");
 * "the player (has) <past>";
 * a gerund subject judged with a negative verdict ("Checking was a blunder",
@@ -35,7 +36,11 @@ _BASE = r"check|bet|fold|call|raise|go all[- ]in"
 _PRESENT = r"checks?|bets?|folds?|calls?|raises?|goes all[- ]in|go all[- ]in"
 _NOUN = r"check|bet|fold|call|raise|all[- ]in|shove|jam"
 _GERUND = r"checking|betting|folding|calling|raising|going all[- ]in|shoving|jamming"
-_CONDITION = re.compile(r"\b(?:if|when|whenever|unless|whether|once|before|after)\s+$", re.I)
+_CONDITION = re.compile(
+    r"\b(?:if|when|whenever|unless|whether|once|before|after"
+    r"|make|makes|made|making|let|lets|letting|allow|allows|force|forces|forced)\s+$",
+    re.I,
+)
 
 _CLAIMS = (
     re.compile(rf"\byou(?:'ve\s+|\s+have\s+|\s+just\s+|\s+)(?P<a>{_PAST})\b", re.I),

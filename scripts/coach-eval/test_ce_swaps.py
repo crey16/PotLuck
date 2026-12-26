@@ -62,6 +62,9 @@ def test_count_over_samples_skips_empty_texts():
     # ... but a condition is not a claim
     ("If you check, the solver loses 1bb.", "Bet 6bb", []),
     ("When you fold here you lose the pot.", "Call", []),
+    # ... nor is an object of make/let/force
+    ("Call is the only option that doesn't make you fold.", "Raise to 21bb", []),
+    ("It lets you check behind.", "Bet 6bb", []),
     # third person
     ("The player checked, which was a blunder.", "Bet 6bb", ["check"]),
     ("The player bet 6bb, a blunder.", "Bet 6bb", []),

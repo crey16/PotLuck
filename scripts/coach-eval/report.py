@@ -283,7 +283,8 @@ def _missing_verdicts(run: dict) -> str:
     """Texts (rep 1, both modes) with no form of the verdict word (#83)."""
     import verdicts
 
-    samples = [{"text": (case.get(mode) or {}).get("text"), "verdict": case["verdict"]}
+    samples = [{"text": (case.get(mode) or {}).get("text"), "verdict": case["verdict"],
+                "chosen_is_best": case.get("chosen_is_best")}
                for case in run["cases"] for mode in ("live", "review")]
     result = verdicts.count(samples)
     return f"{result['missing_verdict']}/{result['texts']}"

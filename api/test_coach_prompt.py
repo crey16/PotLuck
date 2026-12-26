@@ -793,7 +793,7 @@ Position: big blind
 Hand: one pair
 Pot: 7.3bb
 To call: 1.8bb
-Equity: 54.1%
+Your equity: 54.1%
 Graded by: solver
 Your action: Call
 Verdict: Correct
@@ -803,7 +803,7 @@ Options:
 - Call: solver frequency 58.4%, best (your action)
 - Raise to 4.5bb: solver frequency 41.6%, best
 
-In one or two short sentences, tell the player that they called and that this was correct, and give the reason in the Why line. Add no other reason."""
+In one or two short sentences, tell the player that they called, that this was correct, and the reason in the Why line. Add no other reason."""
 
 GOLDEN_B_REVIEW = """Decision facts
 Street: preflop
@@ -815,7 +815,7 @@ Why: This decision has no solver grade, so its EV is unknown.
 EV: unknown. Do not mention EV, big blinds lost or which option the solver prefers.
 Options: only your action was recorded.
 
-In no more than four sentences, tell the player that they raised and that this was not graded, and give the reason in the Why line. Do not name any other option. Add no other reason."""
+In no more than four sentences, tell the player that they raised, that this was not graded, and the reason in the Why line. Do not name any other option. Add no other reason."""
 
 GOLDEN_C_REVIEW = """Decision facts
 Street: flop
@@ -827,7 +827,7 @@ Why: This decision has no solver grade, so its EV is unknown.
 EV: unknown. Do not mention EV, big blinds lost or which option the solver prefers.
 Options: only your action was recorded.
 
-In no more than four sentences, tell the player that they bet 3.3bb and that this was not graded, and give the reason in the Why line. Do not name any other option. Add no other reason."""
+In no more than four sentences, tell the player that they bet 3.3bb, that this was not graded, and the reason in the Why line. Do not name any other option. Add no other reason."""
 
 
 def test_golden_a_live():
@@ -854,8 +854,8 @@ def test_review_mode_only_changes_the_final_instruction():
     review = _user("A", "review").splitlines()
     assert live[:-1] == review[:-1]
     assert review[-1] == (
-        "In no more than four sentences, tell the player that they called and that this was "
-        "correct, and give the reason in the Why line. Add no other reason."
+        "In no more than four sentences, tell the player that they called, that this was "
+        "correct, and the reason in the Why line. Add no other reason."
     )
 
 
@@ -874,8 +874,8 @@ def _instruction(facts, mode="review"):
 ])
 def test_non_best_action_names_the_solvers_best_option(mode, start):
     assert _instruction(_facts(ROW_RIVER, ACTIONS_RIVER), mode) == (
-        f"{start}tell the player that they folded and that this was acceptable, and give the "
-        "reason in the Why line, then say that the solver's best option was Call. Add no other reason."
+        f"{start}tell the player that they folded, that this was acceptable, and the "
+        "reason in the Why line, then that the solver's best option was Call. Add no other reason."
     )
 
 
@@ -883,7 +883,7 @@ def test_tied_best_options_are_all_named():
     actions = [{**a, "is_chosen": a["action_code"] == "F"} for a in ACTIONS_A]
     row = {**ROW_A, "verdict": "blunder"}
     assert _instruction(_facts(row, actions)).endswith(
-        "then say that the solver's best options were Call and Raise to 4.5bb. Add no other reason."
+        "then that the solver's best options were Call and Raise to 4.5bb. Add no other reason."
     )
 
 
@@ -898,14 +898,14 @@ def test_preflop_fold_blunder_names_the_call_it_should_be_compared_with():
         _action("f", 1, "Fold", "fold", None, 0.0, 1.62, True),
     ]
     assert _instruction(_facts(row, actions)).endswith(
-        "then say that the solver's best option was Call. Add no other reason."
+        "then that the solver's best option was Call. Add no other reason."
     )
 
 
 @pytest.mark.parametrize("mode", ["live", "review"])
 def test_best_action_does_not_name_another_option(mode):
     instruction = _instruction(_facts(ROW_A, ACTIONS_A), mode)
-    assert instruction.endswith("and give the reason in the Why line. Add no other reason.")
+    assert instruction.endswith("and the reason in the Why line. Add no other reason.")
     assert "Fold" not in instruction and "Raise" not in instruction
 
 
@@ -1293,8 +1293,8 @@ def test_instruction_starts_with_the_players_action_and_verdict(name, past, verd
     instruction = _instruction(_facts(*ALL_FIXTURES[name]), mode)
     length = "In one or two short sentences" if mode == "live" else "In no more than four sentences"
     assert instruction.startswith(
-        f"{length}, tell the player that they {past} and that this was {verdict}, "
-        "and give the reason in the Why line"
+        f"{length}, tell the player that they {past}, that this was {verdict}, "
+        "and the reason in the Why line"
     )
 
 
@@ -1310,9 +1310,9 @@ def test_a_bet_that_was_not_best_is_named_before_the_check():
         _action("B60", 1, "Bet to 6bb", "bet", 6.0, 0.1, 0.6, True),
     ])
     instruction = _instruction(facts, "live")
-    assert instruction.startswith("In one or two short sentences, tell the player that they bet 6bb ")
+    assert instruction.startswith("In one or two short sentences, tell the player that they bet 6bb, ")
     assert instruction.index("bet 6bb") < instruction.index("Check")
-    assert instruction.endswith("then say that the solver's best option was Check. Add no other reason.")
+    assert instruction.endswith("then that the solver's best option was Check. Add no other reason.")
     assert "not Bet" not in instruction
 
 
@@ -1321,7 +1321,7 @@ def test_best_action_why_line_gives_the_next_option_and_its_cost(mode):
     content = _user("A", mode)
     assert "Why: Call is one of the solver's best options here; Fold would cost 2bb more than Call." in content
     assert _instruction(_facts(ROW_A, ACTIONS_A), mode).endswith(
-        "and give the reason in the Why line. Add no other reason."
+        "and the reason in the Why line. Add no other reason."
     )
 
 
@@ -1371,8 +1371,8 @@ def test_best_action_next_option_that_rounds_to_zero_costs_almost_nothing():
 def test_unknown_ev_instruction_names_the_action_and_compares_nothing(mode):
     length = "In one or two short sentences" if mode == "live" else "In no more than four sentences"
     assert _instruction(_facts(ROW_C, ACTIONS_C), mode) == (
-        f"{length}, tell the player that they bet 3.3bb and that this was not graded, and give "
-        "the reason in the Why line. Do not name any other option. Add no other reason."
+        f"{length}, tell the player that they bet 3.3bb, that this was not graded, and the "
+        "reason in the Why line. Do not name any other option. Add no other reason."
     )
 
 
