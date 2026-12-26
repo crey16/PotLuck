@@ -98,16 +98,13 @@ was Call, not Fold". Since v3 (#81) the instruction opens with the player's
 action and the verdict in words ("tell the player that they bet 6bb and that
 this was a blunder"), no longer adds "not Fold", and ends "Add no other
 reason". When the player's action was best, the Why line also names the
-cheapest other option and its cost, so the model has a real fact to explain.
-Since v4 (#83) that cost names both options ("Fold would cost 2.07bb more than
-Raise to 2.5bb"), because v3's "Fold would cost 2.07bb" was often moved onto the
-player's own action ("best option, costing 2.07bb"). Preflop, when that cost
-is inside the solver's margin of error, the Why line says so ("Fold is close
-behind, inside the solver's margin of error") instead of citing noise as the
-reason. The instruction now lists the verdict on its own ("tell the player that
-they called, that this was a blunder, and the reason in the Why line"), the
-equity line reads "Your equity", and the system prompt says equity is never
-compared between options. Live notes may run to 64 tokens, reviews to 120.
+cheapest other option and its cost ("Fold would cost 2.07bb"), so the model has
+a real fact to explain. A v4 draft (#83) that reworded this line ("it saves
+2.07bb compared with Fold") and listed the verdict separately was measured and
+not shipped: it grounded more often, but a blind rubric on fresh hands scored it
+lower, because it more often wrote "the best option was Fold, as it costs
+0.95bb" (the player's own cost put on the best option). See
+`scripts/coach-eval/results/2026-12-25-prompt-v4.md`. Live notes may run to 64 tokens, reviews to 120.
 
 ## Grounding, retry, template
 
@@ -124,10 +121,12 @@ unchecked (`api/coach/grounding.py`):
    option, so "You raised to 2.5bb, the best option, costing 0.82bb" (0.82bb
    being Fold's cost) is rejected. An option named only after "more than" does
    not count, so "Call, costing 0.91bb more than Fold" is rejected too. The
-   check is deliberately narrow: on the 2,600 earlier eval texts it flagged
-   about 50, and every one we read put a cost on the wrong option. Its known
+   check is deliberately narrow: on the 2,581 earlier eval texts it flagged
+   46, and every one we read put a cost on the wrong option. Its known
    false positive (the option named only in the previous sentence) costs one
-   retry, at worst the template.
+   retry, at worst the template. It only covers costs of options that are
+   neither chosen nor best, so "the best option was Fold, as it costs 0.95bb"
+   (the player's own cost) still passes.
 2. If it fails, **one retry** runs with a new seed (same seed would repeat the
    same text).
 3. If that fails too, a **deterministic template** built only from the facts

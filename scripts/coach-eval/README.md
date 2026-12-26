@@ -6,12 +6,17 @@ good (invented-reasoning flags plus a blind rubric). It runs the real engine
 on this Mac (CPU only) against the **local** Supabase stack. It never touches
 `.env.local`, production or a deploy.
 
-**Latest result:** `results/2026-12-25-prompt-v3.md` (#81). Prompt v3 ships.
-On the new `fresh81` split it stays 100% grounded and the player's action is
-never swapped (v2 swapped it in 4 of 60 texts, 12 of 180 over all reps). A blind
-rubric scored v3 85% faithful, 93% free of invented reasons and 75% clear; v2
-scored 83%, 83% and 62%. Earlier reports: #78's v2
-`results/2026-12-25-prompt-v2.md`, #61's v1 `results/2026-12-25.md`.
+**Latest result:** `results/2026-12-25-prompt-v4.md` (#83). Prompt v3 stays;
+the v4 draft did not ship. On the new `fresh83` split v4 grounded better (100%
+after retry vs 96.7%, no templates) and swapped nothing, but a blind rubric
+scored it lower: 85% faithful, 87% free of invented reasons, 88% clear, against
+v3's 95%, 93% and 88%. It more often put the player's own cost on the best
+option ("the best option was Fold, as it costs 0.95bb"). What #83 does ship: a
+grounding check that rejects a cost put on the wrong option (on v3 it caught 3
+of 180 first tries, none shown), wider swap and verdict counters, raw data for
+every report, and the `fresh83` split. Earlier reports: #81's v3
+`results/2026-12-25-prompt-v3.md`, #78's v2 `results/2026-12-25-prompt-v2.md`,
+#61's v1 `results/2026-12-25.md`.
 
 ## What is here
 

@@ -59,7 +59,7 @@ __all__ = [
     "generation_params",
 ]
 
-PROMPT_VERSION = "coach-prompt:v4"
+PROMPT_VERSION = "coach-prompt:v3"
 
 SYSTEM_PROMPT = (
     "You are the coach in PotLuck, a poker training app. You explain one graded "
@@ -74,8 +74,6 @@ SYSTEM_PROMPT = (
     "different one.\n"
     "- Add no reasons of your own: no pot odds, bluffs, reads, other players, "
     "keeping the pot small or seeing more cards.\n"
-    "- Equity is the player's chance to win the hand, whatever they do; never "
-    "compare equity between options.\n"
     "- If the facts say EV is unknown, do not mention EV, big blinds lost, or "
     "which option is better.\n"
     '- Never say a play is always right, and never say "GTO says".\n'
@@ -100,13 +98,6 @@ _MODES = ("live", "review")
 # model has a fact to explain instead of padding with "pot odds". Tried and
 # dropped: a separate opener ("The player bet 6bb.") with 'start with "You bet
 # 6bb"': the model echoed the instruction or wrote "The player bet...".
-#
-# v4 (#83): a best action's Why line says "Fold would cost 2.07bb more than
-# Raise to 2.5bb", because v3's "Fold would cost 2.07bb" was moved onto the
-# chosen action ("best option, costing 2.07bb"). Preflop, when that cost is
-# inside the margin of error, the Why line says so instead of citing it. The
-# "correct, but over the margin" line no longer says "mistake". The system
-# prompt adds one rule: never compare equity between options.
 _LENGTH = {
     "live": "In one or two short sentences",
     "review": "In no more than four sentences",
@@ -246,17 +237,7 @@ def _why(facts: DecisionFacts, chosen: ActionFact | None) -> str | None:
         if not others:
             return why + "."
         nearest = min(others, key=lambda a: a.ev_loss_bb)
-        tolerance = facts.ev_tolerance_bb
-        if tolerance is not None and nearest.ev_loss_bb <= tolerance:
-            # N5 (#83): a loss inside the margin of error is noise, not a reason.
-            return (f"{why}; {_label(nearest)} is close behind, inside the solver's "
-                    f"margin of error ({_bb(tolerance)}).")
-        # S1 (#83): v3's "Fold would cost 2.07bb" was moved onto the chosen
-        # action ("best option, costing 2.07bb"), and draft "Fold would cost
-        # 2.07bb more than Call" was reversed ("Call, costing 2.07bb more
-        # than Fold"). Saying what the chosen action saves keeps the number
-        # on the chosen action, the right way round.
-        return f"{why}; it saves {_cost(nearest.ev_loss_bb)} compared with {_label(nearest)}."
+        return f"{why}; {_label(nearest)} would cost {_cost(nearest.ev_loss_bb)}."
     loss = chosen.ev_loss_bb
     if loss is None:
         return None
@@ -269,11 +250,10 @@ def _why(facts: DecisionFacts, chosen: ActionFact | None) -> str | None:
                     f"It costs {cost} against the best option, inside the solver's "
                     f"margin of error ({_bb(tolerance)}), so it counts as correct."
                 )
-            # v3 said "too small to count as a mistake"; the model copied
-            # "mistake" and grounding rejected it on a correct play (#83).
             return (
                 f"It costs {cost} against the best option, but after the solver's "
-                f"margin of error ({_bb(tolerance)}) it is close enough to count as correct."
+                f"margin of error ({_bb(tolerance)}) the difference is too small "
+                "to count as a mistake."
             )
         only = "" if loss == 0 else "only "
         return (
@@ -320,8 +300,8 @@ def _instruction(facts: DecisionFacts, chosen: ActionFact | None, mode: str) -> 
     if chosen is None:
         return f"{_LENGTH[mode]}, tell the player {_TELL}. {_NO_OTHER_OPTION}"
     verdict = _VERDICT_PHRASE[facts.verdict]  # validated by _user_message
-    start = (f"{_LENGTH[mode]}, tell the player that they {_past(chosen)}, that this was "
-             f"{verdict}, and the reason in the Why line")
+    start = (f"{_LENGTH[mode]}, tell the player that they {_past(chosen)} and that this was "
+             f"{verdict}, and give the reason in the Why line")
     if facts.ev_known and chosen.is_best:
         return f"{start}. {_NO_OTHER_REASON}"
     best = _best_to_name(facts, chosen)
@@ -330,7 +310,7 @@ def _instruction(facts: DecisionFacts, chosen: ActionFact | None, mode: str) -> 
     labels = [_label(action) for action in best]
     names = labels[0] if len(labels) == 1 else ", ".join(labels[:-1]) + " and " + labels[-1]
     which = "best option was" if len(labels) == 1 else "best options were"
-    return f"{start}, then that the solver's {which} {names}. {_NO_OTHER_REASON}"
+    return f"{start}, then say that the solver's {which} {names}. {_NO_OTHER_REASON}"
 
 
 def _user_message(facts: DecisionFacts, mode: str) -> str:
@@ -350,7 +330,7 @@ def _user_message(facts: DecisionFacts, mode: str) -> str:
         else:
             lines.append(f"To call: {_bb(facts.to_call_bb)}")
     if facts.equity_pct is not None:
-        lines.append(f"Your equity: {_num(facts.equity_pct)}%")
+        lines.append(f"Equity: {_num(facts.equity_pct)}%")
     if facts.ev_tolerance_bb is not None:
         lines.append(f"Solver margin of error: {_bb(facts.ev_tolerance_bb)}")
     # Legacy postflop rows say "solver" but were never graded by it.

@@ -209,3 +209,20 @@ def test_before_after_table_counts_texts_that_never_state_the_verdict(monkeypatc
     md = report.render_comparison(before, after)
     # make_run's correct case texts never say "correct"; its blunder texts never say "blunder".
     assert "| verdict not stated (auto) | 4/4 | 3/4 |" in md
+
+
+def test_misattributions_works_when_run_as_a_script():
+    # report.py runs as `python report.py` with only this folder on sys.path;
+    # the D11 check must still import (#83: it raised ModuleNotFoundError).
+    import subprocess
+    import sys
+    from pathlib import Path
+
+    here = Path(__file__).resolve().parent
+    out = subprocess.run(
+        [sys.executable, "-I", "-c",
+         "import sys; sys.path.insert(0, '.'); import report; "
+         "print(report._misattributions({'cases': []}))"],
+        cwd=here, capture_output=True, text=True,
+    )
+    assert out.returncode == 0, out.stderr

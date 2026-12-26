@@ -264,6 +264,7 @@ def _misattributions(run: dict) -> str:
     Uses grounding's D11 check, so with that check in the API a shown text
     only counts if the check missed it or it is a template (never).
     """
+    import casefacts  # noqa: F401  (puts the repo root on sys.path)
     from api.coach.grounding import check
 
     texts = flagged = 0
