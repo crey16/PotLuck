@@ -738,6 +738,7 @@ from api.coach.prompt import (  # noqa: E402
     build_messages,
     generation_params,
 )
+from api.coach import prompt as prompt_module  # noqa: E402
 
 
 def _user(name, mode="review"):
@@ -750,11 +751,11 @@ def _user(name, mode="review"):
 
 # Change both together: any edit to SYSTEM_PROMPT, the user-message format or
 # generation_params must bump PROMPT_VERSION, then re-pin this hash.
-SYSTEM_PROMPT_SHA256 = "4e9dc7682ba4d213e68fa06d234ad3cb727b86a46cae797d953a2a40fbc721ad"
+SYSTEM_PROMPT_SHA256 = "f795599a0652994b3c1fe3b0ca5d07b216de6f0ea533144a42570669cdaa9439"
 
 
 def test_system_prompt_is_pinned_to_prompt_version():
-    assert PROMPT_VERSION == "coach-prompt:v2"
+    assert PROMPT_VERSION == "coach-prompt:v3"
     assert hashlib.sha256(SYSTEM_PROMPT.encode()).hexdigest() == SYSTEM_PROMPT_SHA256
 
 
@@ -796,13 +797,13 @@ Equity: 54.1%
 Graded by: solver
 Your action: Call
 Verdict: Correct
-Why: Call is one of the solver's best options here.
+Why: Call is one of the solver's best options here; Fold would cost 2bb.
 Options:
 - Fold: solver frequency 0%, costs 2bb
 - Call: solver frequency 58.4%, best (your action)
 - Raise to 4.5bb: solver frequency 41.6%, best
 
-In one or two short sentences, tell the player what they did, the verdict and the reason in the Why line. Do not name any other option."""
+In one or two short sentences, tell the player that they called and that this was correct, and give the reason in the Why line. Add no other reason."""
 
 GOLDEN_B_REVIEW = """Decision facts
 Street: preflop
@@ -814,7 +815,7 @@ Why: This decision has no solver grade, so its EV is unknown.
 EV: unknown. Do not mention EV, big blinds lost or which option the solver prefers.
 Options: only your action was recorded.
 
-In no more than four sentences, tell the player what they did, the verdict and the reason in the Why line. Do not name any other option."""
+In no more than four sentences, tell the player that they raised and that this was not graded, and give the reason in the Why line. Do not name any other option. Add no other reason."""
 
 GOLDEN_C_REVIEW = """Decision facts
 Street: flop
@@ -826,7 +827,7 @@ Why: This decision has no solver grade, so its EV is unknown.
 EV: unknown. Do not mention EV, big blinds lost or which option the solver prefers.
 Options: only your action was recorded.
 
-In no more than four sentences, tell the player what they did, the verdict and the reason in the Why line. Do not name any other option."""
+In no more than four sentences, tell the player that they bet 3.3bb and that this was not graded, and give the reason in the Why line. Do not name any other option. Add no other reason."""
 
 
 def test_golden_a_live():
@@ -853,8 +854,8 @@ def test_review_mode_only_changes_the_final_instruction():
     review = _user("A", "review").splitlines()
     assert live[:-1] == review[:-1]
     assert review[-1] == (
-        "In no more than four sentences, tell the player what they did, the verdict "
-        "and the reason in the Why line. Do not name any other option."
+        "In no more than four sentences, tell the player that they called and that this was "
+        "correct, and give the reason in the Why line. Add no other reason."
     )
 
 
@@ -873,8 +874,8 @@ def _instruction(facts, mode="review"):
 ])
 def test_non_best_action_names_the_solvers_best_option(mode, start):
     assert _instruction(_facts(ROW_RIVER, ACTIONS_RIVER), mode) == (
-        f"{start}tell the player what they did, the verdict and the reason in the "
-        "Why line, and that the solver's best option was Call, not Fold."
+        f"{start}tell the player that they folded and that this was acceptable, and give the "
+        "reason in the Why line, then say that the solver's best option was Call. Add no other reason."
     )
 
 
@@ -882,7 +883,7 @@ def test_tied_best_options_are_all_named():
     actions = [{**a, "is_chosen": a["action_code"] == "F"} for a in ACTIONS_A]
     row = {**ROW_A, "verdict": "blunder"}
     assert _instruction(_facts(row, actions)).endswith(
-        "and that the solver's best options were Call and Raise to 4.5bb, not Fold."
+        "then say that the solver's best options were Call and Raise to 4.5bb. Add no other reason."
     )
 
 
@@ -897,15 +898,15 @@ def test_preflop_fold_blunder_names_the_call_it_should_be_compared_with():
         _action("f", 1, "Fold", "fold", None, 0.0, 1.62, True),
     ]
     assert _instruction(_facts(row, actions)).endswith(
-        "and that the solver's best option was Call, not Fold."
+        "then say that the solver's best option was Call. Add no other reason."
     )
 
 
 @pytest.mark.parametrize("mode", ["live", "review"])
 def test_best_action_does_not_name_another_option(mode):
-    assert _instruction(_facts(ROW_A, ACTIONS_A), mode).endswith(
-        "the verdict and the reason in the Why line. Do not name any other option."
-    )
+    instruction = _instruction(_facts(ROW_A, ACTIONS_A), mode)
+    assert instruction.endswith("and give the reason in the Why line. Add no other reason.")
+    assert "Fold" not in instruction and "Raise" not in instruction
 
 
 @pytest.mark.parametrize("mode", ["live", "review"])
@@ -921,7 +922,7 @@ def test_best_action_does_not_name_another_option(mode):
 ], ids=["legacy-preflop", "legacy-flop", "ungraded", "reference-correct", "incomplete-options"])
 def test_no_comparison_when_the_best_option_is_unknown(row, actions, mode):
     instruction = _instruction(_facts(row, actions), mode)
-    assert instruction.endswith("Do not name any other option.")
+    assert instruction.endswith("Do not name any other option. Add no other reason.")
     for banned in ("best", "better", "prefer", "solver"):
         assert banned not in instruction.lower(), (banned, instruction)
 
@@ -1116,7 +1117,7 @@ def test_why_preflop_inaccuracy_mentions_tolerance():
 def test_why_chosen_is_sole_best():
     row, actions = _preflop_btn("AKs", 0.0, 2.07, 0.368, "correct", chosen="r")
     content = build_messages(_facts(row, actions), "review")[1]["content"]
-    assert "Why: Raise to 2.5bb is the solver's best option here." in content
+    assert "Why: Raise to 2.5bb is the solver's best option here; Fold would cost 2.07bb." in content
 
 
 def test_loss_that_rounds_to_zero_says_almost_nothing():
@@ -1251,3 +1252,132 @@ def test_generation_params_rejects_bad_input():
 def test_generation_params_returns_fresh_lists():
     generation_params("live")["stop"].append("x")
     assert "x" not in generation_params("live")["stop"]
+
+
+# --------------------------------------------------------------------------
+# #81: prompt v3, the player's action opens the instruction, and a best
+# action gets a concrete, fact-based reason instead of room to pad
+# --------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize("kind, label, amount, expected", [
+    ("check", "Check", None, "checked"),
+    ("fold", "Fold", None, "folded"),
+    ("call", "Call", None, "called"),
+    ("bet", "Bet to 3.6bb", 3.6, "bet 3.6bb"),
+    ("bet", "B33", 3.3, "bet 3.3bb"),
+    ("raise", "Raise to 4.5bb", 4.5, "raised to 4.5bb"),
+    ("raise", "R25", None, "raised"),
+    ("all_in", "All In to 89.7bb", 89.7, "went all in for 89.7bb"),
+    ("all_in", "All In", None, "went all in"),
+])
+def test_past_tense_of_the_players_action(kind, label, amount, expected):
+    action = ActionFact(label=label, kind=kind, amount_bb=amount, freq_pct=None,
+                        ev_loss_bb=None, is_chosen=True, is_best=False)
+    assert prompt_module._past(action) == expected
+
+
+@pytest.mark.parametrize("mode", ["live", "review"])
+@pytest.mark.parametrize("name, past, verdict", [
+    ("A", "called", "correct"), ("B", "raised", "not graded"), ("C", "bet 3.3bb", "not graded"),
+    ("ungraded", "checked", "not graded"), ("33", "folded", "correct"),
+    ("A5s", "folded", "an inaccuracy"), ("river", "folded", "acceptable"),
+    ("mono_river", "checked", "an inaccuracy"),
+])
+def test_instruction_starts_with_the_players_action_and_verdict(name, past, verdict, mode):
+    instruction = _instruction(_facts(*ALL_FIXTURES[name]), mode)
+    length = "In one or two short sentences" if mode == "live" else "In no more than four sentences"
+    assert instruction.startswith(
+        f"{length}, tell the player that they {past} and that this was {verdict}, "
+        "and give the reason in the Why line"
+    )
+
+
+def test_blunder_reads_as_a_blunder():
+    row = {**ROW_RIVER, "verdict": "blunder"}
+    assert "that this was a blunder," in _instruction(_facts(row, ACTIONS_RIVER))
+
+
+def test_a_bet_that_was_not_best_is_named_before_the_check():
+    """#78: "You checked the board" when the player bet, after "best option was Check, not Bet"."""
+    facts = _facts(ROW_MONO_RIVER, [
+        _action("X", 0, "Check", "check", None, 0.9, 0.0, False),
+        _action("B60", 1, "Bet to 6bb", "bet", 6.0, 0.1, 0.6, True),
+    ])
+    instruction = _instruction(facts, "live")
+    assert instruction.startswith("In one or two short sentences, tell the player that they bet 6bb ")
+    assert instruction.index("bet 6bb") < instruction.index("Check")
+    assert instruction.endswith("then say that the solver's best option was Check. Add no other reason.")
+    assert "not Bet" not in instruction
+
+
+@pytest.mark.parametrize("mode", ["live", "review"])
+def test_best_action_why_line_gives_the_next_option_and_its_cost(mode):
+    content = _user("A", mode)
+    assert "Why: Call is one of the solver's best options here; Fold would cost 2bb." in content
+    assert _instruction(_facts(ROW_A, ACTIONS_A), mode).endswith(
+        "and give the reason in the Why line. Add no other reason."
+    )
+
+
+def test_best_action_why_names_the_cheapest_non_best_option():
+    actions = [
+        _action("X", 0, "Check", "check", None, 0.6, 0.0, True),
+        _action("B33", 1, "Bet to 3.3bb", "bet", 3.3, 0.3, 0.25, False),
+        _action("B75", 2, "Bet to 7.5bb", "bet", 7.5, 0.1, 0.05, False),
+    ]
+    row = {**ROW_UNGRADED, "verdict": "correct", "grading_source": "solver"}
+    assert _why_line(_facts(row, actions)) == (
+        "Why: Check is the solver's best option here; Bet to 7.5bb would cost 0.05bb."
+    )
+
+
+def test_preflop_best_raise_why_names_the_fold_cost():
+    row, actions = _preflop_btn("A7o", 0.0, 2.07, 0.3, "correct", chosen="r")
+    assert _why_line(_facts(row, actions)) == (
+        "Why: Raise to 2.5bb is the solver's best option here; Fold would cost 2.07bb."
+    )
+
+
+def test_best_action_when_every_option_is_best_names_no_other():
+    actions = [
+        _action("X", 0, "Check", "check", None, 0.5, 0.0, True),
+        _action("B33", 1, "Bet to 3.3bb", "bet", 3.3, 0.5, 0.0, False),
+    ]
+    row = {**ROW_UNGRADED, "verdict": "correct", "grading_source": "solver"}
+    assert _why_line(_facts(row, actions)) == "Why: Check is one of the solver's best options here."
+
+
+def test_best_action_next_option_that_rounds_to_zero_costs_almost_nothing():
+    row, actions = _preflop_btn("72o", 0.0, 0.004, 0.285, "correct", chosen="r")
+    assert _why_line(_facts(row, actions)) == (
+        "Why: Raise to 2.5bb is the solver's best option here; Fold would cost almost nothing."
+    )
+
+
+@pytest.mark.parametrize("mode", ["live", "review"])
+def test_unknown_ev_instruction_names_the_action_and_compares_nothing(mode):
+    length = "In one or two short sentences" if mode == "live" else "In no more than four sentences"
+    assert _instruction(_facts(ROW_C, ACTIONS_C), mode) == (
+        f"{length}, tell the player that they bet 3.3bb and that this was not graded, and give "
+        "the reason in the Why line. Do not name any other option. Add no other reason."
+    )
+
+
+def test_unrecorded_action_is_not_described():
+    facts = dataclasses.replace(_facts(ROW_A, ACTIONS_A), actions=())
+    instruction = _instruction(facts, "live")
+    assert "that they" not in instruction
+    assert instruction == (
+        "In one or two short sentences, tell the player the verdict and the reason in the Why line. "
+        "Do not name any other option."
+    )
+
+
+def test_system_prompt_asks_for_each_thing_once():
+    assert "Say each thing once" in SYSTEM_PROMPT
+
+
+def _why_line(facts):
+    return next(line for line in build_messages(facts, "review")[1]["content"].splitlines()
+                if line.startswith("Why:"))
