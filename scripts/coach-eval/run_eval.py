@@ -168,7 +168,7 @@ def run(*, cases: list[dict], decisions: dict[str, str], warmup_decision_id: str
             "wall_s": call["wall_s"], "street": case["street"], "verdict": case["verdict"],
             "split": case["split"], "chosen_is_best": case["chosen_is_best"],
             "grounding_failures": [
-                {k: f.get(k) for k in ("attempt", "unmatched", "contradictions")}
+                {k: f.get(k) for k in ("attempt", "unmatched", "contradictions", "misattributed")}
                 for f in log["grounding_failures"]
             ],
             "unavailable_error": (log["unavailable"] or {}).get("error"),

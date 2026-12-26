@@ -144,3 +144,18 @@ def test_run_stores_the_facts_text_for_the_rubric(engine, tmp_path):
     case = diagnose.wide_cases(1, seed=9)[0]
     data = diagnose.run([case], client, label="d", out=tmp_path / "d.json", modes=("live",), echo=False)
     assert data["cases"][0]["facts_text"].startswith("Decision facts")
+
+
+def test_a_misattributed_cost_is_rejected_shown_and_counted(engine, tmp_path, capsys):
+    fake, client = engine
+    case = next(c for c in CASES if c["case_id"] == "fresh83-preflop-01")
+    fake.queue(
+        FakeResponse.ok(" You raised to 2.5bb, the solver's best option, costing 0.14bb."),
+        FakeResponse.ok(" You raised to 2.5bb, the solver's best option."),
+    )
+    data = diagnose.run([case], client, label="d", out=tmp_path / "d.json", modes=("live",), echo=True)
+    first = data["cases"][0]["live"]["attempts"][0]
+    assert first["ok"] is False and first["misattributed"] == ["0.14bb"]
+    assert data["first_try_rejections"] == {"unmatched": 0, "contradictions": 0, "misattributed": 1,
+                                             "empty": 0, "calls": 1}
+    assert "misattributed=['0.14bb']" in capsys.readouterr().out

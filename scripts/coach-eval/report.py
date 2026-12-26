@@ -244,6 +244,59 @@ def _swaps(run: dict) -> str:
     return f"{result['swapped_texts']}/{result['texts']}"
 
 
+_EVAL_CASES: dict[str, dict] | None = None
+
+
+def _facts_for(case_id: str):
+    """The case's ``DecisionFacts`` from the committed eval set, or None."""
+    global _EVAL_CASES
+    import casefacts
+
+    if _EVAL_CASES is None:
+        _EVAL_CASES = {c["case_id"]: c for c in json.loads((HERE / "eval-set.json").read_text("utf8"))["cases"]}
+    case = _EVAL_CASES.get(case_id)
+    return None if case is None else casefacts.facts_for(case)
+
+
+def _misattributions(run: dict) -> str:
+    """Shown texts (rep 1, both modes) that put an option's cost on the wrong option (#83).
+
+    Uses grounding's D11 check, so with that check in the API a shown text
+    only counts if the check missed it or it is a template (never).
+    """
+    from api.coach.grounding import check
+
+    texts = flagged = 0
+    for case in run["cases"]:
+        facts = _facts_for(case["case_id"])
+        for mode in ("live", "review"):
+            text = (case.get(mode) or {}).get("text")
+            if not text:
+                continue
+            texts += 1
+            if facts is not None and check(text, facts).misattributed:
+                flagged += 1
+    return f"{flagged}/{texts}"
+
+
+_REASONS = (
+    ("number not a fact", "unmatched"),
+    ("verdict contradiction", "contradictions"),
+    ("wrong-option cost", "misattributed"),
+)
+
+
+def _first_try_rejections(run: dict, key: str) -> str:
+    """Calls whose first attempt the API rejected for ``key`` (from the log)."""
+    samples = run.get("samples") or []
+    calls = [s for s in samples if s.get("status") == 200 and not s.get("cached")]
+    hit = sum(
+        any(f.get("attempt") == 0 and f.get(key) for f in s.get("grounding_failures") or [])
+        for s in calls
+    )
+    return f"{hit}/{len(calls)}"
+
+
 def render_comparison(before: dict, after: dict, rubric: dict | None = None) -> str:
     b, a = before["label"], after["label"]
     lines = [f"| metric | {b} | {a} |", "|---|---|---|"]
@@ -254,6 +307,10 @@ def render_comparison(before: dict, after: dict, rubric: dict | None = None) -> 
     lines.append(f"| flagged texts | {before['flags']['flagged_texts']}/{before['flags']['texts']} | "
                  f"{after['flags']['flagged_texts']}/{after['flags']['texts']} |")
     lines.append(f"| action swaps (auto) | {_swaps(before)} | {_swaps(after)} |")
+    lines.append(f"| cost misattributions shown (auto) | {_misattributions(before)} | {_misattributions(after)} |")
+    for title, key in _REASONS:
+        lines.append(f"| first tries rejected: {title} | {_first_try_rejections(before, key)} | "
+                     f"{_first_try_rejections(after, key)} |")
     if rubric:
         for dim in ("F", "N", "C"):
             lines.append(f"| rubric {dim} | {_pct(rubric.get(b, {}).get(dim))} | {_pct(rubric.get(a, {}).get(dim))} |")

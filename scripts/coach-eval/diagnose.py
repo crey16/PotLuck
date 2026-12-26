@@ -65,6 +65,7 @@ def diagnose_case(case: dict, mode: str, engine: EngineClient, *, timeout: float
             "ok": result.ok,
             "unmatched": result.unmatched,
             "contradictions": result.contradictions,
+            "misattributed": result.misattributed,
             "empty": result.empty,
             "finish_reason": reply.finish_reason,
             "prompt_tokens": reply.prompt_tokens,
@@ -85,6 +86,8 @@ def print_case(case: dict, mode: str, result: dict) -> None:
             print(f"  ok   (seed {a['seed']}): {a['text']}")
         else:
             reasons = f"unmatched={a['unmatched']} contradictions={a['contradictions']}"
+            if a.get("misattributed"):
+                reasons += f" misattributed={a['misattributed']}"
             if a["empty"]:
                 reasons += " empty"
             print(f"  REJECTED (seed {a['seed']}, {a['finish_reason']}): {a['text'] or a['raw']!r}")
@@ -132,6 +135,21 @@ def _sample(case: dict, mode: str, result: dict) -> dict:
     }
 
 
+def first_try_rejections(rows: list[dict], modes: tuple[str, ...]) -> dict:
+    """First attempts rejected, by reason (a text can fail for several)."""
+    out = {"unmatched": 0, "contradictions": 0, "misattributed": 0, "empty": 0, "calls": 0}
+    for row in rows:
+        for mode in modes:
+            attempts = row[mode]["attempts"]
+            if not attempts:
+                continue
+            out["calls"] += 1
+            first = attempts[0]
+            for key in ("unmatched", "contradictions", "misattributed", "empty"):
+                out[key] += bool(first.get(key))
+    return out
+
+
 def run(cases: list[dict], engine: EngineClient, *, label: str, out: Path,
         modes: tuple[str, ...] = ("live", "review"), echo: bool = True) -> dict:
     import flags
@@ -156,6 +174,7 @@ def run(cases: list[dict], engine: EngineClient, *, label: str, out: Path,
         "summary": metrics.block(samples),
         "flags": flags.count([s for s in samples if s["source"] != "template"]),
         "swaps": swaps.count([s for s in samples if s["source"] != "template"]),
+        "first_try_rejections": first_try_rejections(rows, modes),
         "cases": rows,
     }
     out.parent.mkdir(parents=True, exist_ok=True)
@@ -204,7 +223,8 @@ def main(argv: list[str] | None = None) -> int:
           f"{s['grounded_first_pct']}%, after retry {s['grounded_after_retry_pct']}%, "
           f"template {s['template_pct']}%, length-capped {s['finish_length']}; "
           f"flags {data['flags']['flagged_texts']}/{data['flags']['texts']}, "
-          f"action swaps {data['swaps']['swapped_texts']}/{data['swaps']['texts']}")
+          f"action swaps {data['swaps']['swapped_texts']}/{data['swaps']['texts']}; "
+          f"first tries rejected {data['first_try_rejections']}")
     return 0
 
 
