@@ -65,7 +65,7 @@ def test_run_writes_a_rubric_compatible_file(engine, tmp_path):
 def test_select_cases_keeps_holdout_out_by_default():
     tune = diagnose.select_cases(CASES, "tune")
     assert tune and all(c["split"] == "tune" for c in tune)
-    assert len(diagnose.select_cases(CASES, "all")) == 90
+    assert len(diagnose.select_cases(CASES, "all")) == 120
 
 
 def test_select_cases_fresh_is_the_78_holdout():
@@ -96,10 +96,30 @@ def test_wide_seed_78_reproduces_the_78_sample_exactly():
     assert diagnose.unseen_wide_cases(200, seed=78, cases=CASES) == bes.seen_wide_samples(CASES)[78]
 
 
-def test_new_wide_seed_avoids_every_case_and_every_earlier_wide_sample():
+def test_wide_seed_81_reproduces_the_81_sample_exactly():
     import build_eval_set as bes
 
     sample = diagnose.unseen_wide_cases(200, seed=81, cases=CASES)
+    assert sample == bes.seen_wide_samples(CASES)[81]
+    assert not {c["source_hand_id"] for c in sample} & {c["source_hand_id"] for c in CASES}
+
+
+def test_select_cases_fresh83_is_the_83_split():
+    fresh83 = diagnose.select_cases(CASES, "fresh83")
+    assert len(fresh83) == 30 and all(c["case_id"].startswith("fresh83-") for c in fresh83)
+
+
+def test_default_wide_seed_is_83():
+    import build_eval_set as bes
+
+    assert bes.FRESH83_SEED == 83
+    assert diagnose.DEFAULT_WIDE_SEED == 83
+
+
+def test_new_wide_seed_avoids_every_case_and_every_earlier_wide_sample():
+    import build_eval_set as bes
+
+    sample = diagnose.unseen_wide_cases(200, seed=83, cases=CASES)
     hands = {c["source_hand_id"] for c in sample}
     assert len(hands) == 200
     assert not hands & {c["source_hand_id"] for c in CASES}

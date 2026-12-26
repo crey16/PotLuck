@@ -31,6 +31,7 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 LOCAL = HERE / ".local"
 DIMENSIONS = ("F", "N", "C")
+SPLITS = ("tune", "holdout", "fresh", "fresh81", "fresh83", "wide")
 LENGTH_RULE = {"live": "one or two short sentences", "review": "no more than four sentences"}
 
 INSTRUCTIONS = """# Coach text rubric (blind)
@@ -149,7 +150,7 @@ def main(argv: list[str] | None = None) -> int:
     ex = sub.add_parser("export")
     ex.add_argument("--runs", nargs="*", default=[], help="run labels in results/")
     ex.add_argument("--diagnose", nargs="*", default=[], help="labels of .local/diagnose-<label>.json")
-    ex.add_argument("--split", choices=("tune", "holdout", "fresh", "fresh81", "wide"), help="only this split")
+    ex.add_argument("--split", choices=SPLITS, help="only this split")
     ex.add_argument("--seed", type=int, default=61)
     im = sub.add_parser("import")
     im.add_argument("--scores", type=Path, default=LOCAL / "rubric-scores.json")

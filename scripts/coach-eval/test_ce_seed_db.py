@@ -167,10 +167,10 @@ def test_reset_refuses_a_remote_dsn():
                       connect=lambda *a, **k: 1 / 0)
 
 
-def test_every_client_id_is_unique_across_the_61_fresh_and_fresh81_cases():
+def test_every_client_id_is_unique_across_all_120_cases():
     plans = [seed_db.plan_case(c) for c in CASES]
     hands = [p.client_hand_id for p in plans]
     decisions = [d.client_decision_id for p in plans for d in p.decisions]
-    assert len(plans) == 90
+    assert len(plans) == 120
     assert len(set(hands)) == len(hands)
     assert len(set(decisions)) == len(decisions)

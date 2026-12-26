@@ -42,6 +42,8 @@ from api.coach.service import MAX_TEXT_CHARS  # noqa: E402
 
 LOCAL = HERE / ".local"
 GENERATE_TIMEOUT_S = 30.0
+#: Seeds 200, 78 and 81 have been read (#61, #78, #81); #83 reads seed 83.
+DEFAULT_WIDE_SEED = build_eval_set.FRESH83_SEED
 SOURCES = ("llm", "llm_retry")
 
 
@@ -101,9 +103,9 @@ wide_cases = build_eval_set.wide_cases
 def unseen_wide_cases(n: int, *, seed: int, cases: list[dict]) -> list[dict]:
     """A wide sample on hands no eval case and no earlier wide check has used.
 
-    Seeds 200 (#61) and 78 (#78) have been read: asking for one of them
-    rebuilds that sample exactly as it was drawn (``n`` must be 200). Any
-    other seed also skips both of them.
+    Seeds 200 (#61), 78 (#78) and 81 (#81) have been read: asking for one of
+    them rebuilds that sample exactly as it was drawn (``n`` must be 200).
+    Any other seed also skips all of them.
     """
     seen = build_eval_set.seen_wide_samples(cases)
     if seed in seen:
@@ -167,11 +169,12 @@ def main(argv: list[str] | None = None) -> int:
 
     parser = argparse.ArgumentParser(description="Diagnose coach texts in-process (tuning only).")
     parser.add_argument("--label", required=True, help="e.g. v1, draft1")
-    parser.add_argument("--split", choices=("tune", "holdout", "fresh", "fresh81", "all"), default="tune")
+    parser.add_argument("--split", choices=("tune", "holdout", "fresh", "fresh81", "fresh83", "all"),
+                        default="tune")
     parser.add_argument("--wide", type=int, default=0, help="N random pack decisions instead")
-    parser.add_argument("--wide-seed", type=int, default=build_eval_set.FRESH81_SEED,
-                        help="seed of the wide sample (200 and 78 rebuild #61's and #78's samples; "
-                        "any other seed skips both)")
+    parser.add_argument("--wide-seed", type=int, default=DEFAULT_WIDE_SEED,
+                        help="seed of the wide sample (200, 78 and 81 rebuild #61's, #78's and #81's "
+                        "samples; any other seed skips all three)")
     parser.add_argument("--mode", choices=("live", "review", "both"), default="both")
     parser.add_argument("--engine-url", default=os.environ.get("ENGINE_URL", "http://127.0.0.1:8090"))
     parser.add_argument("--key-file", type=Path, help="file holding ENGINE_API_KEY (mode 600)")
