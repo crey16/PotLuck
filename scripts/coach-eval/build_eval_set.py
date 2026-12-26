@@ -50,12 +50,15 @@ OUT = HERE / "eval-set.json"
 DEFAULT_SEED = 61
 MAX_ATTEMPTS = 500
 FORMAT = "coach-eval-set:v1"
-FULL_FORMAT = "coach-eval-set:v2"
+FULL_FORMAT = "coach-eval-set:v3"
 #: #78's fresh holdout: its seed, and the seed of #61's 200-decision wide
 #: sample, whose hands the fresh holdout must also avoid.
 FRESH_SEED = 78
 SEEN_WIDE_SEED = 200
 SEEN_WIDE_N = 200
+#: #81's second fresh split: on hands that no earlier case and neither
+#: earlier wide sample (seeds 200 and 78) used.
+FRESH81_SEED = 81
 STREETS = ("flop", "turn", "river")
 
 
@@ -396,9 +399,30 @@ def wide_cases(n: int, *, seed: int = SEEN_WIDE_SEED, exclude: set[str] = frozen
     return out
 
 
+def _hands(cases) -> set[str]:
+    return {c["source_hand_id"] for c in cases}
+
+
+def seen_wide_samples(cases: list[dict]) -> dict[int, list[dict]]:
+    """The wide samples earlier issues read, rebuilt exactly as each was drawn.
+
+    #61's (seed 200) skipped #61's 30 cases; #78's (seed 78, ``diagnose.py
+    --wide 200``) skipped those, the 30 ``fresh`` cases and #61's sample.
+    Later splits in ``cases`` do not move either sample.
+    """
+    first = [c for c in cases if c["split"] in ("tune", "holdout")]
+    up_to_78 = [c for c in cases if c["split"] in ("tune", "holdout", "fresh")]
+    w200 = wide_cases(SEEN_WIDE_N, seed=SEEN_WIDE_SEED, exclude=_hands(first))
+    w78 = wide_cases(SEEN_WIDE_N, seed=FRESH_SEED, exclude=_hands(up_to_78) | _hands(w200))
+    return {SEEN_WIDE_SEED: w200, FRESH_SEED: w78}
+
+
 def build_fresh(fixture: dict, exclude: set[str], *, seed: int = FRESH_SEED,
-                quotas: Quotas = FRESH_QUOTAS) -> tuple[list[dict], int]:
-    """#78's fresh holdout: the #61 quotas (minus acceptable) on unseen hands."""
+                quotas: Quotas = FRESH_QUOTAS, split: str = "fresh") -> tuple[list[dict], int]:
+    """A fresh split: the #61 quotas (minus acceptable) on unseen hands.
+
+    ``split`` is also the case-id prefix (``fresh-flop-01``, ``fresh81-flop-01``).
+    """
     post_all = [c for c in postflop_candidates(fixture) if c["source_hand_id"] not in exclude]
     pre_all = [c for c in preflop_candidates(fixture) if c["source_hand_id"] not in exclude]
     _precheck(post_all, pre_all, quotas)
@@ -417,14 +441,14 @@ def build_fresh(fixture: dict, exclude: set[str], *, seed: int = FRESH_SEED,
         cases = [dict(c) for c in pre] + post
         for c in cases:
             counters[c["street"]] += 1
-            c["case_id"] = f"fresh-{c['street']}-{counters[c['street']]:02d}"
-            c["split"] = "fresh"
+            c["case_id"] = f"{split}-{c['street']}-{counters[c['street']]:02d}"
+            c["split"] = split
         return cases, attempt
     raise QuotaError(f"no fresh selection met every quota in {MAX_ATTEMPTS} attempts (seed {seed})")
 
 
 def build_manifest(fixture: dict) -> dict:
-    """The committed eval set: #61's 30 cases, then #78's 30 fresh-holdout cases."""
+    """The committed eval set: #61's 30 cases, #78's 30 ``fresh`` cases, #81's 30 ``fresh81``."""
     manifest = build(fixture, seed=DEFAULT_SEED)
     seen = {c["source_hand_id"] for c in manifest["cases"]}
     seen |= {c["source_hand_id"] for c in wide_cases(SEEN_WIDE_N, seed=SEEN_WIDE_SEED, exclude=seen)}
@@ -436,6 +460,22 @@ def build_manifest(fixture: dict) -> dict:
         "attempt": attempt,
         "excludes": ["the 30 #61 cases", f"the #61 wide sample (seed {SEEN_WIDE_SEED})"],
         "note": "split 'fresh' is #78's holdout; #61's tune and holdout splits have both been seen",
+    }
+    # #81: every earlier case and both earlier wide samples have been read.
+    earlier = manifest["cases"]
+    exclude = _hands(earlier)
+    for sample in seen_wide_samples(earlier).values():
+        exclude |= _hands(sample)
+    fresh81, attempt81 = build_fresh(fixture, exclude, seed=FRESH81_SEED, split="fresh81")
+    manifest["cases"] = earlier + fresh81
+    manifest["fresh81"] = {
+        "seed": FRESH81_SEED,
+        "attempt": attempt81,
+        "excludes": [
+            "the 30 #61 cases", "the 30 #78 fresh cases",
+            f"the #61 wide sample (seed {SEEN_WIDE_SEED})", f"the #78 wide sample (seed {FRESH_SEED})",
+        ],
+        "note": "split 'fresh81' is #81's holdout; 'fresh' was read in #78",
     }
     return manifest
 

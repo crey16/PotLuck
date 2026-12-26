@@ -101,14 +101,18 @@ wide_cases = build_eval_set.wide_cases
 def unseen_wide_cases(n: int, *, seed: int, cases: list[dict]) -> list[dict]:
     """A wide sample on hands no eval case and no earlier wide check has used.
 
-    #61's sample (seed 200) has been read, so any other seed also skips it.
+    Seeds 200 (#61) and 78 (#78) have been read: asking for one of them
+    rebuilds that sample exactly as it was drawn (``n`` must be 200). Any
+    other seed also skips both of them.
     """
+    seen = build_eval_set.seen_wide_samples(cases)
+    if seed in seen:
+        if n != build_eval_set.SEEN_WIDE_N:
+            raise SystemExit(f"seed {seed} was a {build_eval_set.SEEN_WIDE_N}-decision sample")
+        return seen[seed]
     exclude = {c["source_hand_id"] for c in cases}
-    if seed != build_eval_set.SEEN_WIDE_SEED:
-        old = {c["source_hand_id"] for c in cases if not c["case_id"].startswith("fresh-")}
-        seen = build_eval_set.wide_cases(build_eval_set.SEEN_WIDE_N, seed=build_eval_set.SEEN_WIDE_SEED,
-                                         exclude=old)
-        exclude |= {c["source_hand_id"] for c in seen}
+    for sample in seen.values():
+        exclude |= {c["source_hand_id"] for c in sample}
     return build_eval_set.wide_cases(n, seed=seed, exclude=exclude)
 
 
@@ -160,10 +164,11 @@ def main(argv: list[str] | None = None) -> int:
 
     parser = argparse.ArgumentParser(description="Diagnose coach texts in-process (tuning only).")
     parser.add_argument("--label", required=True, help="e.g. v1, draft1")
-    parser.add_argument("--split", choices=("tune", "holdout", "fresh", "all"), default="tune")
+    parser.add_argument("--split", choices=("tune", "holdout", "fresh", "fresh81", "all"), default="tune")
     parser.add_argument("--wide", type=int, default=0, help="N random pack decisions instead")
-    parser.add_argument("--wide-seed", type=int, default=build_eval_set.FRESH_SEED,
-                        help="seed of the wide sample (#61 used 200; any other seed skips those hands)")
+    parser.add_argument("--wide-seed", type=int, default=build_eval_set.FRESH81_SEED,
+                        help="seed of the wide sample (200 and 78 rebuild #61's and #78's samples; "
+                        "any other seed skips both)")
     parser.add_argument("--mode", choices=("live", "review", "both"), default="both")
     parser.add_argument("--engine-url", default=os.environ.get("ENGINE_URL", "http://127.0.0.1:8090"))
     parser.add_argument("--key-file", type=Path, help="file holding ENGINE_API_KEY (mode 600)")

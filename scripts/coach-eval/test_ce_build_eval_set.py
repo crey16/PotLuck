@@ -13,6 +13,10 @@ HERE = Path(__file__).resolve().parent
 COMMITTED = HERE / "eval-set.json"
 
 
+#: sha256 of ``dumps({"cases": cases[:60]})`` for the eval set #78 committed.
+EXPECTED_FIRST_60_SHA256 = "2e8e6c82a7bab8946eea4e817e26620752dc19bb437b9253188b4b5d7ebb4c1e"
+
+
 @pytest.fixture(scope="module")
 def fixture():
     return bes.load_fixture()
@@ -159,7 +163,7 @@ def test_committed_eval_set_is_valid_on_its_own():
     manifest = json.loads(COMMITTED.read_text("utf8"))
     for case in manifest["cases"]:
         _check_case_against_pack(case)
-    assert len(manifest["cases"]) == 60
+    assert len(manifest["cases"]) == 90
 
 
 # --------------------------------------------------------------------------
@@ -178,14 +182,14 @@ def _fresh(full):
 
 def test_full_manifest_keeps_the_61_cases_byte_for_byte(manifest, full):
     assert full["cases"][:30] == manifest["cases"]
-    assert full["format"] == "coach-eval-set:v2"
+    assert full["format"] == "coach-eval-set:v3"
     assert full["seed"] == bes.DEFAULT_SEED
 
 
 def test_fresh_holdout_is_thirty_cases_on_hands_61_never_saw(full):
     fresh = _fresh(full)
     assert len(fresh) == 30
-    assert full["cases"][30:] == fresh
+    assert full["cases"][30:60] == fresh
     seen = {c["source_hand_id"] for c in full["cases"][:30]}
     seen |= {c["source_hand_id"] for c in bes.wide_cases(200, seed=bes.SEEN_WIDE_SEED, exclude=seen)}
     hands = {c["source_hand_id"] for c in fresh}
@@ -195,7 +199,7 @@ def test_fresh_holdout_is_thirty_cases_on_hands_61_never_saw(full):
 
 def test_fresh_case_ids_never_collide_with_the_61_ids(full):
     ids = [c["case_id"] for c in full["cases"]]
-    assert len(set(ids)) == 60
+    assert len(set(ids)) == 90
     assert all(c["case_id"].startswith("fresh-") for c in _fresh(full))
 
 
@@ -220,6 +224,76 @@ def test_fresh_cases_regrade_and_follow_the_branch(full):
 def test_full_manifest_records_the_fresh_build(full):
     assert full["fresh"]["seed"] == bes.FRESH_SEED
     assert full["fresh"]["excludes"] == ["the 30 #61 cases", f"the #61 wide sample (seed {bes.SEEN_WIDE_SEED})"]
+
+
+# --------------------------------------------------------------------------
+# #81: a second fresh split, on fixture hands no earlier case or sample used
+# --------------------------------------------------------------------------
+
+
+def _fresh81(full):
+    return [c for c in full["cases"] if c["split"] == "fresh81"]
+
+
+def test_full_manifest_keeps_the_first_60_cases_byte_for_byte():
+    committed_60 = json.loads(COMMITTED.read_text("utf8"))["cases"][:60]
+    before = hashlib.sha256(bes.dumps({"cases": committed_60}).encode()).hexdigest()
+    # Pinned before #81 extended the set.
+    assert before == EXPECTED_FIRST_60_SHA256
+
+
+def test_fresh81_is_thirty_cases_on_hands_no_earlier_case_or_sample_used(full):
+    fresh81 = _fresh81(full)
+    assert len(fresh81) == 30
+    assert full["cases"][60:] == fresh81
+    earlier = full["cases"][:60]
+    samples = bes.seen_wide_samples(earlier)
+    assert sorted(samples) == [78, 200]
+    seen = {c["source_hand_id"] for c in earlier}
+    for sample in samples.values():
+        assert len(sample) == 200
+        seen |= {c["source_hand_id"] for c in sample}
+    hands = {c["source_hand_id"] for c in fresh81}
+    assert len(hands) == 30
+    assert not hands & seen
+
+
+def test_seen_wide_samples_rebuild_the_78_sample_as_it_was_drawn(full):
+    earlier = full["cases"][:60]
+    old = {c["source_hand_id"] for c in earlier[:30]}
+    w200 = bes.wide_cases(200, seed=200, exclude=old)
+    w78 = bes.wide_cases(200, seed=78, exclude={c["source_hand_id"] for c in earlier}
+                         | {c["source_hand_id"] for c in w200})
+    samples = bes.seen_wide_samples(full["cases"])  # extra cases must not move them
+    assert samples[200] == w200
+    assert samples[78] == w78
+
+
+def test_fresh81_ids_and_quotas(full):
+    fresh81 = _fresh81(full)
+    assert all(c["case_id"].startswith("fresh81-") for c in fresh81)
+    pre = [c for c in fresh81 if c["street"] == "preflop"]
+    assert sorted(c["preflop_slot"] for c in pre) == sorted(s[0] for s in bes.PREFLOP_SLOTS)
+    post = _postflop(fresh81)
+    assert Counter(c["street"] for c in post) == {"flop": 8, "turn": 8, "river": 8}
+    assert Counter(c["verdict"] for c in post) == {"correct": 10, "inaccuracy": 7, "blunder": 7}
+    correct = [c for c in post if c["verdict"] == "correct"]
+    assert sum(c["chosen_is_best"] for c in correct) >= 3
+    assert sum(not c["chosen_is_best"] for c in correct) >= 2
+
+
+def test_fresh81_cases_regrade_and_follow_the_branch(full):
+    for case in _fresh81(full):
+        _check_case_against_pack(case)
+
+
+def test_full_manifest_records_the_fresh81_build(full):
+    assert full["fresh81"]["seed"] == bes.FRESH81_SEED == 81
+    assert full["fresh81"]["excludes"] == [
+        "the 30 #61 cases", "the 30 #78 fresh cases",
+        f"the #61 wide sample (seed {bes.SEEN_WIDE_SEED})", f"the #78 wide sample (seed {bes.FRESH_SEED})",
+    ]
+    assert full["fresh"]["seed"] == bes.FRESH_SEED
 
 
 def test_committed_eval_set_matches_the_builder_while_the_fixture_is_unchanged(full):

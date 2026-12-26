@@ -71,6 +71,9 @@ def _check_found(result, what: str) -> None:
                           "is deleting the eval user's play rows)")
 
 
+SPLITS = ("all", "61", "tune", "holdout", "fresh", "fresh81")
+
+
 def select_split(cases: list[dict], split: str) -> list[dict]:
     """``all``; ``61`` (#61's 30 cases, tune + holdout); or one split by name."""
     if split == "all":
@@ -257,8 +260,8 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--date", default=date_cls.today().isoformat())
     parser.add_argument("--manage-engine", action="store_true",
                         help="start the engine here and restart it before every pass (cold prefix cache)")
-    parser.add_argument("--split", choices=("all", "61", "tune", "holdout", "fresh"), default="all",
-                        help="which cases to measure (#78 ships on 'fresh')")
+    parser.add_argument("--split", choices=SPLITS, default="all",
+                        help="which cases to measure (#78 shipped on 'fresh', #81 on 'fresh81')")
     parser.add_argument("--limit", type=int, help="smoke check: only the first N cases")
     parser.add_argument("--results-dir", type=Path, default=report.RESULTS,
                         help="smoke checks should write to .local/, not results/")

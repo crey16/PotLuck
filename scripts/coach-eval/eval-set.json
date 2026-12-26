@@ -2172,13 +2172,1077 @@
       ],
       "street": "river",
       "verdict": "inaccuracy"
+    },
+    {
+      "board": [],
+      "case_id": "fresh81-preflop-01",
+      "chosen_action_code": "r",
+      "chosen_is_best": true,
+      "chosen_label": "Raise to 2.5bb",
+      "facing_bet": false,
+      "hand_class": "A5s",
+      "node_path": "preflop",
+      "position": "BTN",
+      "preflop_slot": "btn-raise-best",
+      "source_hand_id": "potluck:m87a:srp-btn-bb:v2/7d6h2c#33",
+      "split": "fresh81",
+      "steps": [
+        {
+          "action": "r",
+          "node_path": "preflop"
+        }
+      ],
+      "street": "preflop",
+      "verdict": "correct"
+    },
+    {
+      "board": [],
+      "case_id": "fresh81-preflop-02",
+      "chosen_action_code": "c",
+      "chosen_is_best": true,
+      "chosen_label": "Call",
+      "facing_bet": true,
+      "hand_class": "Q7o",
+      "node_path": "preflop",
+      "position": "BB",
+      "preflop_slot": "bb-call-best",
+      "source_hand_id": "potluck:m87a:srp-btn-bb:v2/9d6c2s#164",
+      "split": "fresh81",
+      "steps": [
+        {
+          "action": "c",
+          "node_path": "preflop"
+        }
+      ],
+      "street": "preflop",
+      "verdict": "correct"
+    },
+    {
+      "board": [],
+      "case_id": "fresh81-preflop-03",
+      "chosen_action_code": "f",
+      "chosen_is_best": false,
+      "chosen_label": "Fold",
+      "facing_bet": true,
+      "hand_class": "A4o",
+      "node_path": "preflop",
+      "position": "BB",
+      "preflop_slot": "fold-correct-not-best",
+      "source_hand_id": "potluck:m87a:srp-btn-bb:v2/6s5d4h#4",
+      "split": "fresh81",
+      "steps": [
+        {
+          "action": "f",
+          "node_path": "preflop"
+        }
+      ],
+      "street": "preflop",
+      "verdict": "correct"
+    },
+    {
+      "board": [],
+      "case_id": "fresh81-preflop-04",
+      "chosen_action_code": "f",
+      "chosen_is_best": false,
+      "chosen_label": "Fold",
+      "facing_bet": false,
+      "hand_class": "97s",
+      "node_path": "preflop",
+      "position": "BTN",
+      "preflop_slot": "fold-inaccuracy",
+      "source_hand_id": "potluck:m87a:srp-btn-bb:v2/7d6h2c#95",
+      "split": "fresh81",
+      "steps": [
+        {
+          "action": "f",
+          "node_path": "preflop"
+        }
+      ],
+      "street": "preflop",
+      "verdict": "inaccuracy"
+    },
+    {
+      "board": [],
+      "case_id": "fresh81-preflop-05",
+      "chosen_action_code": "f",
+      "chosen_is_best": false,
+      "chosen_label": "Fold",
+      "facing_bet": false,
+      "hand_class": "TT",
+      "node_path": "preflop",
+      "position": "BTN",
+      "preflop_slot": "fold-blunder-btn",
+      "source_hand_id": "potluck:m87a:srp-btn-bb:v2/9d6c2s#191",
+      "split": "fresh81",
+      "steps": [
+        {
+          "action": "f",
+          "node_path": "preflop"
+        }
+      ],
+      "street": "preflop",
+      "verdict": "blunder"
+    },
+    {
+      "board": [],
+      "case_id": "fresh81-preflop-06",
+      "chosen_action_code": "f",
+      "chosen_is_best": false,
+      "chosen_label": "Fold",
+      "facing_bet": true,
+      "hand_class": "QTo",
+      "node_path": "preflop",
+      "position": "BB",
+      "preflop_slot": "fold-blunder-bb",
+      "source_hand_id": "potluck:m87a:srp-btn-bb:v2/6s5d4h#138",
+      "split": "fresh81",
+      "steps": [
+        {
+          "action": "f",
+          "node_path": "preflop"
+        }
+      ],
+      "street": "preflop",
+      "verdict": "blunder"
+    },
+    {
+      "board": [
+        "9h",
+        "8s",
+        "7d"
+      ],
+      "case_id": "fresh81-flop-01",
+      "chosen_action_code": "F",
+      "chosen_is_best": false,
+      "chosen_label": "Fold",
+      "facing_bet": true,
+      "hand_class": "one_pair",
+      "node_path": "0",
+      "position": "BB",
+      "source_hand_id": "potluck:m87a:srp-btn-bb:v2/9h8s7d#74",
+      "split": "fresh81",
+      "steps": [
+        {
+          "action": "c",
+          "node_path": "preflop"
+        },
+        {
+          "action": "X",
+          "node_path": "root"
+        },
+        {
+          "action": "F",
+          "node_path": "0"
+        }
+      ],
+      "street": "flop",
+      "verdict": "blunder"
+    },
+    {
+      "board": [
+        "6s",
+        "5d",
+        "4h"
+      ],
+      "case_id": "fresh81-flop-02",
+      "chosen_action_code": "X",
+      "chosen_is_best": true,
+      "chosen_label": "Check",
+      "facing_bet": false,
+      "hand_class": "one_pair",
+      "node_path": "root",
+      "position": "BTN",
+      "source_hand_id": "potluck:m87a:srp-btn-bb:v2/6s5d4h#105",
+      "split": "fresh81",
+      "steps": [
+        {
+          "action": "r",
+          "node_path": "preflop"
+        },
+        {
+          "action": "X",
+          "node_path": "root"
+        },
+        {
+          "action": "C",
+          "node_path": "0"
+        },
+        {
+          "action": "X",
+          "node_path": "0.1"
+        }
+      ],
+      "street": "flop",
+      "verdict": "correct"
+    },
+    {
+      "board": [
+        "7d",
+        "6h",
+        "2c"
+      ],
+      "case_id": "fresh81-flop-03",
+      "chosen_action_code": "X",
+      "chosen_is_best": true,
+      "chosen_label": "Check",
+      "facing_bet": false,
+      "hand_class": "high_card",
+      "node_path": "root",
+      "position": "BB",
+      "source_hand_id": "potluck:m87a:srp-btn-bb:v2/7d6h2c#24",
+      "split": "fresh81",
+      "steps": [
+        {
+          "action": "c",
+          "node_path": "preflop"
+        },
+        {
+          "action": "X",
+          "node_path": "root"
+        },
+        {
+          "action": "R45",
+          "node_path": "0"
+        },
+        {
+          "action": "B96",
+          "node_path": "0.2"
+        }
+      ],
+      "street": "flop",
+      "verdict": "correct"
+    },
+    {
+      "board": [
+        "8h",
+        "8c",
+        "3s"
+      ],
+      "case_id": "fresh81-flop-04",
+      "chosen_action_code": "X",
+      "chosen_is_best": true,
+      "chosen_label": "Check",
+      "facing_bet": false,
+      "hand_class": "two_pair",
+      "node_path": "root",
+      "position": "BB",
+      "source_hand_id": "potluck:m87a:srp-btn-bb:v2/8h8c3s#48",
+      "split": "fresh81",
+      "steps": [
+        {
+          "action": "c",
+          "node_path": "preflop"
+        },
+        {
+          "action": "X",
+          "node_path": "root"
+        },
+        {
+          "action": "X",
+          "node_path": "0"
+        },
+        {
+          "action": "X",
+          "node_path": "0.0"
+        }
+      ],
+      "street": "flop",
+      "verdict": "correct"
+    },
+    {
+      "board": [
+        "8s",
+        "7h",
+        "5d"
+      ],
+      "case_id": "fresh81-flop-05",
+      "chosen_action_code": "X",
+      "chosen_is_best": false,
+      "chosen_label": "Check",
+      "facing_bet": false,
+      "hand_class": "straight",
+      "node_path": "root",
+      "position": "BTN",
+      "source_hand_id": "potluck:m87a:srp-btn-bb:v2/8s7h5d#73",
+      "split": "fresh81",
+      "steps": [
+        {
+          "action": "r",
+          "node_path": "preflop"
+        },
+        {
+          "action": "X",
+          "node_path": "root"
+        },
+        {
+          "action": "B36",
+          "node_path": "0"
+        },
+        {
+          "action": "X",
+          "node_path": "0.1"
+        }
+      ],
+      "street": "flop",
+      "verdict": "correct"
+    },
+    {
+      "board": [
+        "9h",
+        "8s",
+        "7d"
+      ],
+      "case_id": "fresh81-flop-06",
+      "chosen_action_code": "R45",
+      "chosen_is_best": true,
+      "chosen_label": "Raise to 4.5bb",
+      "facing_bet": true,
+      "hand_class": "high_card",
+      "node_path": "root",
+      "position": "BTN",
+      "source_hand_id": "potluck:m87a:srp-btn-bb:v2/9h8s7d#61",
+      "split": "fresh81",
+      "steps": [
+        {
+          "action": "r",
+          "node_path": "preflop"
+        },
+        {
+          "action": "R45",
+          "node_path": "root"
+        }
+      ],
+      "street": "flop",
+      "verdict": "correct"
+    },
+    {
+      "board": [
+        "9d",
+        "6c",
+        "2s"
+      ],
+      "case_id": "fresh81-flop-07",
+      "chosen_action_code": "R45",
+      "chosen_is_best": false,
+      "chosen_label": "Raise to 4.5bb",
+      "facing_bet": true,
+      "hand_class": "high_card",
+      "node_path": "0",
+      "position": "BB",
+      "source_hand_id": "potluck:m87a:srp-btn-bb:v2/9d6c2s#190",
+      "split": "fresh81",
+      "steps": [
+        {
+          "action": "c",
+          "node_path": "preflop"
+        },
+        {
+          "action": "X",
+          "node_path": "root"
+        },
+        {
+          "action": "R45",
+          "node_path": "0"
+        },
+        {
+          "action": "X",
+          "node_path": "0.2"
+        },
+        {
+          "action": "X",
+          "node_path": "0.2.0"
+        }
+      ],
+      "street": "flop",
+      "verdict": "inaccuracy"
+    },
+    {
+      "board": [
+        "9h",
+        "8s",
+        "7d"
+      ],
+      "case_id": "fresh81-flop-08",
+      "chosen_action_code": "F",
+      "chosen_is_best": false,
+      "chosen_label": "Fold",
+      "facing_bet": true,
+      "hand_class": "high_card",
+      "node_path": "0",
+      "position": "BB",
+      "source_hand_id": "potluck:m87a:srp-btn-bb:v2/9h8s7d#138",
+      "split": "fresh81",
+      "steps": [
+        {
+          "action": "c",
+          "node_path": "preflop"
+        },
+        {
+          "action": "X",
+          "node_path": "root"
+        },
+        {
+          "action": "F",
+          "node_path": "0"
+        }
+      ],
+      "street": "flop",
+      "verdict": "inaccuracy"
+    },
+    {
+      "board": [
+        "6s",
+        "5d",
+        "4h",
+        "6h"
+      ],
+      "case_id": "fresh81-turn-01",
+      "chosen_action_code": "C",
+      "chosen_is_best": false,
+      "chosen_label": "Call",
+      "facing_bet": true,
+      "hand_class": "one_pair",
+      "node_path": "1",
+      "position": "BTN",
+      "source_hand_id": "potluck:m87a:srp-btn-bb:v2/6s5d4h#133",
+      "split": "fresh81",
+      "steps": [
+        {
+          "action": "r",
+          "node_path": "preflop"
+        },
+        {
+          "action": "C",
+          "node_path": "root"
+        },
+        {
+          "action": "C",
+          "node_path": "1"
+        },
+        {
+          "action": "B139",
+          "node_path": "1.1"
+        }
+      ],
+      "street": "turn",
+      "verdict": "blunder"
+    },
+    {
+      "board": [
+        "9d",
+        "6c",
+        "2s",
+        "7h"
+      ],
+      "case_id": "fresh81-turn-02",
+      "chosen_action_code": "F",
+      "chosen_is_best": false,
+      "chosen_label": "Fold",
+      "facing_bet": true,
+      "hand_class": "one_pair",
+      "node_path": "0.1.0",
+      "position": "BB",
+      "source_hand_id": "potluck:m87a:srp-btn-bb:v2/9d6c2s#50",
+      "split": "fresh81",
+      "steps": [
+        {
+          "action": "c",
+          "node_path": "preflop"
+        },
+        {
+          "action": "X",
+          "node_path": "root"
+        },
+        {
+          "action": "C",
+          "node_path": "0"
+        },
+        {
+          "action": "X",
+          "node_path": "0.1"
+        },
+        {
+          "action": "F",
+          "node_path": "0.1.0"
+        }
+      ],
+      "street": "turn",
+      "verdict": "blunder"
+    },
+    {
+      "board": [
+        "7d",
+        "6h",
+        "2c",
+        "Jh"
+      ],
+      "case_id": "fresh81-turn-03",
+      "chosen_action_code": "F",
+      "chosen_is_best": true,
+      "chosen_label": "Fold",
+      "facing_bet": true,
+      "hand_class": "high_card",
+      "node_path": "0",
+      "position": "BTN",
+      "source_hand_id": "potluck:m87a:srp-btn-bb:v2/7d6h2c#15",
+      "split": "fresh81",
+      "steps": [
+        {
+          "action": "r",
+          "node_path": "preflop"
+        },
+        {
+          "action": "X",
+          "node_path": "root"
+        },
+        {
+          "action": "F",
+          "node_path": "0"
+        }
+      ],
+      "street": "turn",
+      "verdict": "correct"
+    },
+    {
+      "board": [
+        "7d",
+        "6h",
+        "2c",
+        "5c"
+      ],
+      "case_id": "fresh81-turn-04",
+      "chosen_action_code": "R90",
+      "chosen_is_best": true,
+      "chosen_label": "Raise to 9bb",
+      "facing_bet": true,
+      "hand_class": "high_card",
+      "node_path": "0.0",
+      "position": "BB",
+      "source_hand_id": "potluck:m87a:srp-btn-bb:v2/7d6h2c#6",
+      "split": "fresh81",
+      "steps": [
+        {
+          "action": "c",
+          "node_path": "preflop"
+        },
+        {
+          "action": "X",
+          "node_path": "root"
+        },
+        {
+          "action": "X",
+          "node_path": "0"
+        },
+        {
+          "action": "R90",
+          "node_path": "0.0"
+        },
+        {
+          "action": "X",
+          "node_path": "0.0.2"
+        },
+        {
+          "action": "F",
+          "node_path": "0.0.2.0"
+        }
+      ],
+      "street": "turn",
+      "verdict": "correct"
+    },
+    {
+      "board": [
+        "8h",
+        "8c",
+        "3s",
+        "6s"
+      ],
+      "case_id": "fresh81-turn-05",
+      "chosen_action_code": "B36",
+      "chosen_is_best": false,
+      "chosen_label": "Bet to 3.6bb",
+      "facing_bet": false,
+      "hand_class": "one_pair",
+      "node_path": "0",
+      "position": "BB",
+      "source_hand_id": "potluck:m87a:srp-btn-bb:v2/8h8c3s#4",
+      "split": "fresh81",
+      "steps": [
+        {
+          "action": "c",
+          "node_path": "preflop"
+        },
+        {
+          "action": "X",
+          "node_path": "root"
+        },
+        {
+          "action": "B36",
+          "node_path": "0"
+        },
+        {
+          "action": "X",
+          "node_path": "0.1"
+        }
+      ],
+      "street": "turn",
+      "verdict": "correct"
+    },
+    {
+      "board": [
+        "7d",
+        "6h",
+        "2c",
+        "Qh"
+      ],
+      "case_id": "fresh81-turn-06",
+      "chosen_action_code": "R150",
+      "chosen_is_best": false,
+      "chosen_label": "Raise to 15bb",
+      "facing_bet": true,
+      "hand_class": "one_pair",
+      "node_path": "1.0",
+      "position": "BB",
+      "source_hand_id": "potluck:m87a:srp-btn-bb:v2/7d6h2c#20",
+      "split": "fresh81",
+      "steps": [
+        {
+          "action": "c",
+          "node_path": "preflop"
+        },
+        {
+          "action": "B18",
+          "node_path": "root"
+        },
+        {
+          "action": "X",
+          "node_path": "1"
+        },
+        {
+          "action": "R150",
+          "node_path": "1.0"
+        },
+        {
+          "action": "X",
+          "node_path": "1.0.2"
+        }
+      ],
+      "street": "turn",
+      "verdict": "inaccuracy"
+    },
+    {
+      "board": [
+        "8h",
+        "8c",
+        "3s",
+        "6s"
+      ],
+      "case_id": "fresh81-turn-07",
+      "chosen_action_code": "C",
+      "chosen_is_best": false,
+      "chosen_label": "Call",
+      "facing_bet": true,
+      "hand_class": "one_pair",
+      "node_path": "0",
+      "position": "BTN",
+      "source_hand_id": "potluck:m87a:srp-btn-bb:v2/8h8c3s#87",
+      "split": "fresh81",
+      "steps": [
+        {
+          "action": "r",
+          "node_path": "preflop"
+        },
+        {
+          "action": "X",
+          "node_path": "root"
+        },
+        {
+          "action": "C",
+          "node_path": "0"
+        },
+        {
+          "action": "X",
+          "node_path": "0.1"
+        }
+      ],
+      "street": "turn",
+      "verdict": "inaccuracy"
+    },
+    {
+      "board": [
+        "8h",
+        "8c",
+        "3s",
+        "5h"
+      ],
+      "case_id": "fresh81-turn-08",
+      "chosen_action_code": "B36",
+      "chosen_is_best": false,
+      "chosen_label": "Bet to 3.6bb",
+      "facing_bet": false,
+      "hand_class": "one_pair",
+      "node_path": "0",
+      "position": "BTN",
+      "source_hand_id": "potluck:m87a:srp-btn-bb:v2/8h8c3s#91",
+      "split": "fresh81",
+      "steps": [
+        {
+          "action": "r",
+          "node_path": "preflop"
+        },
+        {
+          "action": "X",
+          "node_path": "root"
+        },
+        {
+          "action": "B36",
+          "node_path": "0"
+        }
+      ],
+      "street": "turn",
+      "verdict": "inaccuracy"
+    },
+    {
+      "board": [
+        "6s",
+        "5d",
+        "4h",
+        "4s",
+        "8h"
+      ],
+      "case_id": "fresh81-river-01",
+      "chosen_action_code": "R375",
+      "chosen_is_best": false,
+      "chosen_label": "Raise to 37.5bb",
+      "facing_bet": true,
+      "hand_class": "one_pair",
+      "node_path": "1.0.1",
+      "position": "BB",
+      "source_hand_id": "potluck:m87a:srp-btn-bb:v2/6s5d4h#106",
+      "split": "fresh81",
+      "steps": [
+        {
+          "action": "c",
+          "node_path": "preflop"
+        },
+        {
+          "action": "B18",
+          "node_path": "root"
+        },
+        {
+          "action": "X",
+          "node_path": "1"
+        },
+        {
+          "action": "B60",
+          "node_path": "1.0"
+        },
+        {
+          "action": "R375",
+          "node_path": "1.0.1"
+        }
+      ],
+      "street": "river",
+      "verdict": "blunder"
+    },
+    {
+      "board": [
+        "8s",
+        "7h",
+        "5d",
+        "3h",
+        "Ad"
+      ],
+      "case_id": "fresh81-river-02",
+      "chosen_action_code": "X",
+      "chosen_is_best": false,
+      "chosen_label": "Check",
+      "facing_bet": false,
+      "hand_class": "straight",
+      "node_path": "2.1",
+      "position": "BTN",
+      "source_hand_id": "potluck:m87a:srp-btn-bb:v2/8s7h5d#53",
+      "split": "fresh81",
+      "steps": [
+        {
+          "action": "r",
+          "node_path": "preflop"
+        },
+        {
+          "action": "R45",
+          "node_path": "root"
+        },
+        {
+          "action": "B96",
+          "node_path": "2"
+        },
+        {
+          "action": "X",
+          "node_path": "2.1"
+        }
+      ],
+      "street": "river",
+      "verdict": "blunder"
+    },
+    {
+      "board": [
+        "8s",
+        "7h",
+        "5d",
+        "Ad",
+        "9d"
+      ],
+      "case_id": "fresh81-river-03",
+      "chosen_action_code": "A834",
+      "chosen_is_best": false,
+      "chosen_label": "All In to 83.4bb",
+      "facing_bet": true,
+      "hand_class": "one_pair",
+      "node_path": "0.2.1.0",
+      "position": "BB",
+      "source_hand_id": "potluck:m87a:srp-btn-bb:v2/8s7h5d#58",
+      "split": "fresh81",
+      "steps": [
+        {
+          "action": "c",
+          "node_path": "preflop"
+        },
+        {
+          "action": "X",
+          "node_path": "root"
+        },
+        {
+          "action": "R45",
+          "node_path": "0"
+        },
+        {
+          "action": "B96",
+          "node_path": "0.2"
+        },
+        {
+          "action": "X",
+          "node_path": "0.2.1"
+        },
+        {
+          "action": "A834",
+          "node_path": "0.2.1.0"
+        }
+      ],
+      "street": "river",
+      "verdict": "blunder"
+    },
+    {
+      "board": [
+        "8s",
+        "7h",
+        "5d",
+        "Jh",
+        "Td"
+      ],
+      "case_id": "fresh81-river-04",
+      "chosen_action_code": "B139",
+      "chosen_is_best": false,
+      "chosen_label": "Bet to 13.9bb",
+      "facing_bet": false,
+      "hand_class": "one_pair",
+      "node_path": "1.1",
+      "position": "BB",
+      "source_hand_id": "potluck:m87a:srp-btn-bb:v2/8s7h5d#76",
+      "split": "fresh81",
+      "steps": [
+        {
+          "action": "c",
+          "node_path": "preflop"
+        },
+        {
+          "action": "B18",
+          "node_path": "root"
+        },
+        {
+          "action": "B60",
+          "node_path": "1"
+        },
+        {
+          "action": "B139",
+          "node_path": "1.1"
+        }
+      ],
+      "street": "river",
+      "verdict": "blunder"
+    },
+    {
+      "board": [
+        "8h",
+        "8c",
+        "3s",
+        "8d",
+        "9d"
+      ],
+      "case_id": "fresh81-river-05",
+      "chosen_action_code": "X",
+      "chosen_is_best": true,
+      "chosen_label": "Check",
+      "facing_bet": false,
+      "hand_class": "three_of_a_kind",
+      "node_path": "0.0",
+      "position": "BB",
+      "source_hand_id": "potluck:m87a:srp-btn-bb:v2/8h8c3s#52",
+      "split": "fresh81",
+      "steps": [
+        {
+          "action": "c",
+          "node_path": "preflop"
+        },
+        {
+          "action": "X",
+          "node_path": "root"
+        },
+        {
+          "action": "X",
+          "node_path": "0"
+        },
+        {
+          "action": "X",
+          "node_path": "0.0"
+        },
+        {
+          "action": "F",
+          "node_path": "0.0.0"
+        }
+      ],
+      "street": "river",
+      "verdict": "correct"
+    },
+    {
+      "board": [
+        "9h",
+        "8s",
+        "7d",
+        "4d",
+        "3d"
+      ],
+      "case_id": "fresh81-river-06",
+      "chosen_action_code": "F",
+      "chosen_is_best": true,
+      "chosen_label": "Fold",
+      "facing_bet": true,
+      "hand_class": "high_card",
+      "node_path": "1.0",
+      "position": "BTN",
+      "source_hand_id": "potluck:m87a:srp-btn-bb:v2/9h8s7d#149",
+      "split": "fresh81",
+      "steps": [
+        {
+          "action": "r",
+          "node_path": "preflop"
+        },
+        {
+          "action": "B18",
+          "node_path": "root"
+        },
+        {
+          "action": "X",
+          "node_path": "1"
+        },
+        {
+          "action": "F",
+          "node_path": "1.0"
+        }
+      ],
+      "street": "river",
+      "verdict": "correct"
+    },
+    {
+      "board": [
+        "8s",
+        "7h",
+        "5d",
+        "4h",
+        "4s"
+      ],
+      "case_id": "fresh81-river-07",
+      "chosen_action_code": "B60",
+      "chosen_is_best": false,
+      "chosen_label": "Bet to 6bb",
+      "facing_bet": false,
+      "hand_class": "two_pair",
+      "node_path": "1.0",
+      "position": "BB",
+      "source_hand_id": "potluck:m87a:srp-btn-bb:v2/8s7h5d#12",
+      "split": "fresh81",
+      "steps": [
+        {
+          "action": "c",
+          "node_path": "preflop"
+        },
+        {
+          "action": "B18",
+          "node_path": "root"
+        },
+        {
+          "action": "X",
+          "node_path": "1"
+        },
+        {
+          "action": "B60",
+          "node_path": "1.0"
+        },
+        {
+          "action": "F",
+          "node_path": "1.0.1"
+        }
+      ],
+      "street": "river",
+      "verdict": "inaccuracy"
+    },
+    {
+      "board": [
+        "9h",
+        "8s",
+        "7d",
+        "2d",
+        "Kd"
+      ],
+      "case_id": "fresh81-river-08",
+      "chosen_action_code": "B139",
+      "chosen_is_best": false,
+      "chosen_label": "Bet to 13.9bb",
+      "facing_bet": false,
+      "hand_class": "one_pair",
+      "node_path": "1.1",
+      "position": "BB",
+      "source_hand_id": "potluck:m87a:srp-btn-bb:v2/9h8s7d#38",
+      "split": "fresh81",
+      "steps": [
+        {
+          "action": "c",
+          "node_path": "preflop"
+        },
+        {
+          "action": "B18",
+          "node_path": "root"
+        },
+        {
+          "action": "B60",
+          "node_path": "1"
+        },
+        {
+          "action": "B139",
+          "node_path": "1.1"
+        },
+        {
+          "action": "F",
+          "node_path": "1.1.1"
+        }
+      ],
+      "street": "river",
+      "verdict": "inaccuracy"
     }
   ],
   "excluded": {
     "reference": "no current code path writes reference-graded decisions with a real verdict",
     "ungraded": "only migration 0004's legacy backfill writes ungraded rows, and the coach answers them with the template without calling the engine"
   },
-  "format": "coach-eval-set:v2",
+  "format": "coach-eval-set:v3",
   "fresh": {
     "attempt": 0,
     "excludes": [
@@ -2187,6 +3251,17 @@
     ],
     "note": "split 'fresh' is #78's holdout; #61's tune and holdout splits have both been seen",
     "seed": 78
+  },
+  "fresh81": {
+    "attempt": 3,
+    "excludes": [
+      "the 30 #61 cases",
+      "the 30 #78 fresh cases",
+      "the #61 wide sample (seed 200)",
+      "the #78 wide sample (seed 78)"
+    ],
+    "note": "split 'fresh81' is #81's holdout; 'fresh' was read in #78",
+    "seed": 81
   },
   "seed": 61,
   "source": {

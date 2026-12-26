@@ -184,3 +184,9 @@ def test_select_split_keeps_only_that_split_and_all_keeps_everything():
     assert len(fresh) == 30 and {c["split"] for c in fresh} == {"fresh"}
     assert run_eval.select_split(ALL_CASES, "all") == ALL_CASES
     assert run_eval.select_split(ALL_CASES, "61") == CASES
+    fresh81 = run_eval.select_split(ALL_CASES, "fresh81")
+    assert len(fresh81) == 30 and {c["split"] for c in fresh81} == {"fresh81"}
+
+
+def test_split_flag_accepts_fresh81():
+    assert "fresh81" in run_eval.SPLITS
