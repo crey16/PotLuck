@@ -6,16 +6,18 @@ good (invented-reasoning flags plus a blind rubric). It runs the real engine
 on this Mac (CPU only) against the **local** Supabase stack. It never touches
 `.env.local`, production or a deploy.
 
-**Latest result:** `results/2026-12-25-prompt-v2.md` (#78). Prompt v2 ships.
-On the fresh holdout it reached 100% grounded after the retry, and a blind
-rubric scored it 87% faithful and 90% free of invented reasons; v1 scored 50%
-and 30%. #61's v1 report is `results/2026-12-25.md`.
+**Latest result:** `results/2026-12-25-prompt-v3.md` (#81). Prompt v3 ships.
+On the new `fresh81` split it stays 100% grounded and the player's action is
+never swapped (v2 swapped it in 4 of 60 texts, 12 of 180 over all reps). A blind
+rubric scored v3 85% faithful, 93% free of invented reasons and 75% clear; v2
+scored 83%, 83% and 62%. Earlier reports: #78's v2
+`results/2026-12-25-prompt-v2.md`, #61's v1 `results/2026-12-25.md`.
 
 ## What is here
 
 | file | what |
 |---|---|
-| `eval-set.json` | the 60 committed cases: #61's 30 plus #78's 30-case fresh holdout (see below) |
+| `eval-set.json` | the 90 committed cases: #61's 30, #78's 30-case `fresh` holdout and #81's 30-case `fresh81` (see below) |
 | `build_eval_set.py` | builds `eval-set.json` from the #44 fixture (`--check` to verify) |
 | `seed_db.py` | seeds the cases into the local DB through the real play API, as player2 |
 | `serve-api.sh` | runs the API for the eval: loopback engine, no `--reload`, coach log to `.local/` |
@@ -24,6 +26,7 @@ and 30%. #61's v1 report is `results/2026-12-25.md`.
 | `diagnose.py` | in-process tuning tool: shows rejected texts and why (not for final numbers) |
 | `rubric.py` | blind rubric export/import for an independent scorer |
 | `report.py` | writes run reports and the before/after report (with a sanitizer) |
+| `swaps.py` | automatic action-swap count ("You checked" when the player bet), shown by `diagnose.py` and the before/after table |
 | `client.py`, `cache.py`, `logparse.py`, `metrics.py`, `flags.py`, `casefacts.py`, `localonly.py` | helpers |
 | `results/` | committed results: `<date>-<label>.{json,md}` and the final `<date>.md` |
 | `.local/` | git-ignored: decision ids, API logs, engine key, rubric key and scores |
@@ -49,6 +52,13 @@ classes. 12 cases are **holdout** and 18 are **tune**.
 - built with seed 78 on fixture hands that neither the 30 #61 cases nor #61's 200-decision wide sample (seed 200) used.
 
 `build_eval_set.py` writes all 60 cases, and the first 30 stay byte for byte the same. Measure on the fresh split with `run_eval.py --split fresh` (`--split 61` gives the old 30). For the rubric, use `rubric.py export --split fresh`.
+
+**Second fresh split (#81).** By #81 the `fresh` split had been seen too. So
+the set also holds 30 `fresh81-*` cases in split **`fresh81`**:
+- the same quotas as `fresh`;
+- built with seed 81 on fixture hands that none of the 60 earlier cases and neither earlier wide sample used (#61's seed 200 and #78's seed 78; `build_eval_set.seen_wide_samples` rebuilds both exactly as they were drawn).
+
+The first 60 cases stay byte for byte the same (a test pins their hash). Measure with `run_eval.py --split fresh81` and `rubric.py export --split fresh81`. `diagnose.py --wide N` now uses `--wide-seed 81` by default and skips all 90 case hands and both earlier samples; `--wide-seed 78` or `--wide-seed 200` rebuilds that earlier sample.
 
 Each case stores every step up to and through the target decision. A
 postflop case then continues with the most frequent action at each later
@@ -119,7 +129,8 @@ checkout's `.venv`). Never print `ENGINE_API_KEY`, passwords or tokens.
     # an INDEPENDENT agent scores .local/rubric-blind.md -> .local/rubric-scores.json
     $PY scripts/coach-eval/rubric.py import
     $PY scripts/coach-eval/report.py --before v1 --after v2 \
-      --rubric scripts/coach-eval/.local/rubric-summary.json --decision "..." --notes notes.md
+      --rubric scripts/coach-eval/.local/rubric-summary.json --decision "..." --notes notes.md \
+      --name 2026-12-25-prompt-vN   # without --name it writes results/<date>.md
     ```
 11. **Teardown.** Press Ctrl-C in the engine and API terminals, then delete
     `.local/engine.key`. Stopping the stack is optional. **Don't** purge it,

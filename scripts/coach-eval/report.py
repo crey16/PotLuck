@@ -291,6 +291,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--decision", default="")
     parser.add_argument("--notes", type=Path, help="markdown file with extra sections (tuning, wide check)")
     parser.add_argument("--date", default=date_cls.today().isoformat())
+    parser.add_argument("--name", help="file name under results/ without .md (default: the date)")
     args = parser.parse_args(argv)
     before = load_run(find_run(RESULTS, args.before))
     after = load_run(find_run(RESULTS, args.after))
@@ -298,7 +299,7 @@ def main(argv: list[str] | None = None) -> int:
     notes = args.notes.read_text("utf8") if args.notes else ""
     md = render_final(before, after, rubric=rubric, decision=args.decision, notes=notes)
     sanitize(md)
-    out = RESULTS / f"{args.date}.md"
+    out = RESULTS / f"{args.name or args.date}.md"
     out.write_text(md, "utf8")
     print(f"wrote results/{out.name}")
     return 0

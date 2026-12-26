@@ -138,3 +138,14 @@ def test_before_after_table_counts_action_swaps():
     before["cases"][0]["live"]["text"] = "You bet to 3.6bb, which is correct."
     md = report.render_comparison(before, after)
     assert "| action swaps (auto) | 1/4 | 0/4 |" in md
+
+
+def test_main_writes_to_the_named_file_and_never_over_the_dated_one(tmp_path, monkeypatch):
+    monkeypatch.setattr(report, "RESULTS", tmp_path)
+    for label in ("v2", "v3"):
+        report.write_run(make_run(label), tmp_path)
+    (tmp_path / "2026-12-26.md").write_text("old report\n")
+    assert report.main(["--before", "v2", "--after", "v3", "--date", "2026-12-26",
+                        "--name", "2026-12-26-prompt-v3"]) == 0
+    assert (tmp_path / "2026-12-26.md").read_text() == "old report\n"
+    assert (tmp_path / "2026-12-26-prompt-v3.md").read_text().startswith("# Coach eval: v2 vs v3")
