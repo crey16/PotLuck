@@ -59,7 +59,7 @@ __all__ = [
     "generation_params",
 ]
 
-PROMPT_VERSION = "coach-prompt:v2"
+PROMPT_VERSION = "coach-prompt:v3"
 
 SYSTEM_PROMPT = (
     "You are the coach in PotLuck, a poker training app. You explain one graded "
@@ -77,6 +77,7 @@ SYSTEM_PROMPT = (
     "- If the facts say EV is unknown, do not mention EV, big blinds lost, or "
     "which option is better.\n"
     '- Never say a play is always right, and never say "GTO says".\n'
+    "- Say each thing once: never repeat the verdict or the action.\n"
     '- Talk to the player as "you", in plain words. No lists, no headings, no '
     "greeting."
 )
@@ -87,11 +88,30 @@ _MODES = ("live", "review")
 # solver's best option, by its label, only when EV is known, the options are
 # complete and the player's action was not best; every other message forbids
 # naming another option, so an unknown-EV decision is never compared.
+#
+# v3 (#81): the instruction's first clause is the player's action in the past
+# tense and the verdict in words ("tell the player that they bet 6bb and that
+# this was a blunder"), because v2's main faithfulness error was "You checked"
+# when the player bet. The best option is no longer contrasted with "not
+# <your action>", and every instruction ends "Add no other reason." A best
+# action's Why line names the cheapest other option and its cost, so the
+# model has a fact to explain instead of padding with "pot odds". Tried and
+# dropped: a separate opener ("The player bet 6bb.") with 'start with "You bet
+# 6bb"': the model echoed the instruction or wrote "The player bet...".
 _LENGTH = {
     "live": "In one or two short sentences",
     "review": "In no more than four sentences",
 }
-_TELL = "tell the player what they did, the verdict and the reason in the Why line"
+_TELL = "the verdict and the reason in the Why line"
+_NO_OTHER_OPTION = "Do not name any other option."
+_VERDICT_PHRASE = {
+    "correct": "correct",
+    "acceptable": "acceptable",
+    "inaccuracy": "an inaccuracy",
+    "blunder": "a blunder",
+    "ungraded": "not graded",
+}
+_NO_OTHER_REASON = "Add no other reason."
 
 # Live was 50 tokens in v1: 15 of 90 #61 live replies were cut off there.
 _MAX_TOKENS = {"live": 64, "review": 120}
@@ -157,6 +177,24 @@ def _label(action: ActionFact) -> str:
     return word
 
 
+def _past(action: ActionFact) -> str:
+    """The player's action in the past tense, for "You <past>"."""
+    amount = _bb(action.amount_bb) if action.amount_bb is not None else None
+    if action.kind == "check":
+        return "checked"
+    if action.kind == "fold":
+        return "folded"
+    if action.kind == "call":
+        return "called"
+    if action.kind == "bet":
+        return f"bet {amount}" if amount else "bet"
+    if action.kind == "raise":
+        return f"raised to {amount}" if amount else "raised"
+    if action.kind == "all_in":
+        return f"went all in for {amount}" if amount else "went all in"
+    return f"chose {_label(action)}"
+
+
 def _texture(facts: DecisionFacts) -> str | None:
     if not facts.board_texture or facts.street == "preflop":
         return None
@@ -194,7 +232,12 @@ def _why(facts: DecisionFacts, chosen: ActionFact | None) -> str | None:
     if chosen.is_best:
         ties = sum(1 for action in facts.actions if action.is_best)
         which = "one of the solver's best options" if ties > 1 else "the solver's best option"
-        return f"{_label(chosen)} is {which} here."
+        why = f"{_label(chosen)} is {which} here"
+        others = [a for a in facts.actions if not a.is_best and a.ev_loss_bb is not None]
+        if not others:
+            return why + "."
+        nearest = min(others, key=lambda a: a.ev_loss_bb)
+        return f"{why}; {_label(nearest)} would cost {_cost(nearest.ev_loss_bb)}."
     loss = chosen.ev_loss_bb
     if loss is None:
         return None
@@ -254,13 +297,20 @@ def _best_to_name(facts: DecisionFacts, chosen: ActionFact | None) -> list[Actio
 
 
 def _instruction(facts: DecisionFacts, chosen: ActionFact | None, mode: str) -> str:
+    if chosen is None:
+        return f"{_LENGTH[mode]}, tell the player {_TELL}. {_NO_OTHER_OPTION}"
+    verdict = _VERDICT_PHRASE[facts.verdict]  # validated by _user_message
+    start = (f"{_LENGTH[mode]}, tell the player that they {_past(chosen)} and that this was "
+             f"{verdict}, and give the reason in the Why line")
+    if facts.ev_known and chosen.is_best:
+        return f"{start}. {_NO_OTHER_REASON}"
     best = _best_to_name(facts, chosen)
     if not best:
-        return f"{_LENGTH[mode]}, {_TELL}. Do not name any other option."
+        return f"{start}. {_NO_OTHER_OPTION} {_NO_OTHER_REASON}"
     labels = [_label(action) for action in best]
     names = labels[0] if len(labels) == 1 else ", ".join(labels[:-1]) + " and " + labels[-1]
     which = "best option was" if len(labels) == 1 else "best options were"
-    return f"{_LENGTH[mode]}, {_TELL}, and that the solver's {which} {names}, not {_label(chosen)}."
+    return f"{start}, then say that the solver's {which} {names}. {_NO_OTHER_REASON}"
 
 
 def _user_message(facts: DecisionFacts, mode: str) -> str:

@@ -234,6 +234,16 @@ def _get(run: dict, where: tuple[str, str]):
     return block.get(key)
 
 
+def _swaps(run: dict) -> str:
+    """Texts (rep 1, both modes) that claim an action other than the chosen one (#81)."""
+    import swaps
+
+    samples = [{"text": (case.get(mode) or {}).get("text"), "chosen_label": case["chosen_label"]}
+               for case in run["cases"] for mode in ("live", "review")]
+    result = swaps.count(samples)
+    return f"{result['swapped_texts']}/{result['texts']}"
+
+
 def render_comparison(before: dict, after: dict, rubric: dict | None = None) -> str:
     b, a = before["label"], after["label"]
     lines = [f"| metric | {b} | {a} |", "|---|---|---|"]
@@ -243,6 +253,7 @@ def render_comparison(before: dict, after: dict, rubric: dict | None = None) -> 
         run.setdefault("flags", {"texts": 0, "flagged_texts": 0, "flags": {}})
     lines.append(f"| flagged texts | {before['flags']['flagged_texts']}/{before['flags']['texts']} | "
                  f"{after['flags']['flagged_texts']}/{after['flags']['texts']} |")
+    lines.append(f"| action swaps (auto) | {_swaps(before)} | {_swaps(after)} |")
     if rubric:
         for dim in ("F", "N", "C"):
             lines.append(f"| rubric {dim} | {_pct(rubric.get(b, {}).get(dim))} | {_pct(rubric.get(a, {}).get(dim))} |")
@@ -280,6 +291,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--decision", default="")
     parser.add_argument("--notes", type=Path, help="markdown file with extra sections (tuning, wide check)")
     parser.add_argument("--date", default=date_cls.today().isoformat())
+    parser.add_argument("--name", help="file name under results/ without .md (default: the date)")
     args = parser.parse_args(argv)
     before = load_run(find_run(RESULTS, args.before))
     after = load_run(find_run(RESULTS, args.after))
@@ -287,7 +299,7 @@ def main(argv: list[str] | None = None) -> int:
     notes = args.notes.read_text("utf8") if args.notes else ""
     md = render_final(before, after, rubric=rubric, decision=args.decision, notes=notes)
     sanitize(md)
-    out = RESULTS / f"{args.date}.md"
+    out = RESULTS / f"{args.name or args.date}.md"
     out.write_text(md, "utf8")
     print(f"wrote results/{out.name}")
     return 0

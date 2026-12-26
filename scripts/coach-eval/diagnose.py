@@ -101,14 +101,18 @@ wide_cases = build_eval_set.wide_cases
 def unseen_wide_cases(n: int, *, seed: int, cases: list[dict]) -> list[dict]:
     """A wide sample on hands no eval case and no earlier wide check has used.
 
-    #61's sample (seed 200) has been read, so any other seed also skips it.
+    Seeds 200 (#61) and 78 (#78) have been read: asking for one of them
+    rebuilds that sample exactly as it was drawn (``n`` must be 200). Any
+    other seed also skips both of them.
     """
+    seen = build_eval_set.seen_wide_samples(cases)
+    if seed in seen:
+        if n != build_eval_set.SEEN_WIDE_N:
+            raise SystemExit(f"seed {seed} was a {build_eval_set.SEEN_WIDE_N}-decision sample")
+        return seen[seed]
     exclude = {c["source_hand_id"] for c in cases}
-    if seed != build_eval_set.SEEN_WIDE_SEED:
-        old = {c["source_hand_id"] for c in cases if not c["case_id"].startswith("fresh-")}
-        seen = build_eval_set.wide_cases(build_eval_set.SEEN_WIDE_N, seed=build_eval_set.SEEN_WIDE_SEED,
-                                         exclude=old)
-        exclude |= {c["source_hand_id"] for c in seen}
+    for sample in seen.values():
+        exclude |= {c["source_hand_id"] for c in sample}
     return build_eval_set.wide_cases(n, seed=seed, exclude=exclude)
 
 
@@ -119,7 +123,8 @@ def _sample(case: dict, mode: str, result: dict) -> dict:
         "source": result["source"], "attempts": len(result["attempts"]), "text": result["text"],
         "wall_s": sum(a["wall_s"] for a in result["attempts"]), "elapsed_s": None,
         "street": case["street"], "verdict": case["verdict"], "split": case["split"],
-        "chosen_is_best": case["chosen_is_best"], "finish_reason": last.get("finish_reason"),
+        "chosen_is_best": case["chosen_is_best"], "chosen_label": case["chosen_label"],
+        "finish_reason": last.get("finish_reason"),
         "prompt_tokens": last.get("prompt_tokens"), "cached_tokens": last.get("cached_tokens"),
         "generated_tokens": last.get("generated_tokens"), "cached": False,
     }
@@ -128,6 +133,7 @@ def _sample(case: dict, mode: str, result: dict) -> dict:
 def run(cases: list[dict], engine: EngineClient, *, label: str, out: Path,
         modes: tuple[str, ...] = ("live", "review"), echo: bool = True) -> dict:
     import flags
+    import swaps
 
     rows, samples = [], []
     for case in cases:
@@ -147,6 +153,7 @@ def run(cases: list[dict], engine: EngineClient, *, label: str, out: Path,
         "prompt_version": PROMPT_VERSION,
         "summary": metrics.block(samples),
         "flags": flags.count([s for s in samples if s["source"] != "template"]),
+        "swaps": swaps.count([s for s in samples if s["source"] != "template"]),
         "cases": rows,
     }
     out.parent.mkdir(parents=True, exist_ok=True)
@@ -160,10 +167,11 @@ def main(argv: list[str] | None = None) -> int:
 
     parser = argparse.ArgumentParser(description="Diagnose coach texts in-process (tuning only).")
     parser.add_argument("--label", required=True, help="e.g. v1, draft1")
-    parser.add_argument("--split", choices=("tune", "holdout", "fresh", "all"), default="tune")
+    parser.add_argument("--split", choices=("tune", "holdout", "fresh", "fresh81", "all"), default="tune")
     parser.add_argument("--wide", type=int, default=0, help="N random pack decisions instead")
-    parser.add_argument("--wide-seed", type=int, default=build_eval_set.FRESH_SEED,
-                        help="seed of the wide sample (#61 used 200; any other seed skips those hands)")
+    parser.add_argument("--wide-seed", type=int, default=build_eval_set.FRESH81_SEED,
+                        help="seed of the wide sample (200 and 78 rebuild #61's and #78's samples; "
+                        "any other seed skips both)")
     parser.add_argument("--mode", choices=("live", "review", "both"), default="both")
     parser.add_argument("--engine-url", default=os.environ.get("ENGINE_URL", "http://127.0.0.1:8090"))
     parser.add_argument("--key-file", type=Path, help="file holding ENGINE_API_KEY (mode 600)")
@@ -192,7 +200,8 @@ def main(argv: list[str] | None = None) -> int:
     print(f"\n{args.label} ({PROMPT_VERSION}): {s['engine_called']} calls, first try "
           f"{s['grounded_first_pct']}%, after retry {s['grounded_after_retry_pct']}%, "
           f"template {s['template_pct']}%, length-capped {s['finish_length']}; "
-          f"flags {data['flags']['flagged_texts']}/{data['flags']['texts']}")
+          f"flags {data['flags']['flagged_texts']}/{data['flags']['texts']}, "
+          f"action swaps {data['swaps']['swapped_texts']}/{data['swaps']['texts']}")
     return 0
 
 
