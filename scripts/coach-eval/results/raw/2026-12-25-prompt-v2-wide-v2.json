@@ -9784,7 +9784,11 @@
       "texts": 397,
       "unclassified": 0
     },
-    "template": 3
+    "template": 3,
+    "verdicts": {
+      "missing_verdict": 153,
+      "texts": 397
+    }
   },
   "seed": 78
 }

@@ -9800,7 +9800,11 @@
       "texts": 393,
       "unclassified": 0
     },
-    "template": 7
+    "template": 7,
+    "verdicts": {
+      "missing_verdict": 127,
+      "texts": 393
+    }
   },
   "seed": 81
 }

@@ -93,6 +93,7 @@ def recompute_wide(raw: dict) -> dict:
     """Counts from a wide raw file, with today's swap and flag counters."""
     import flags
     import swaps
+    import verdicts
 
     calls = first = after = template = length = 0
     shown: list[dict] = []
@@ -126,6 +127,7 @@ def recompute_wide(raw: dict) -> dict:
         "first_try_rejections": rejected,
         "swaps": swaps.count(shown),
         "flags": flags.count(shown),
+        "verdicts": verdicts.count(shown),
     }
 
 

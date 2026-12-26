@@ -279,6 +279,16 @@ def _misattributions(run: dict) -> str:
     return f"{flagged}/{texts}"
 
 
+def _missing_verdicts(run: dict) -> str:
+    """Texts (rep 1, both modes) with no form of the verdict word (#83)."""
+    import verdicts
+
+    samples = [{"text": (case.get(mode) or {}).get("text"), "verdict": case["verdict"]}
+               for case in run["cases"] for mode in ("live", "review")]
+    result = verdicts.count(samples)
+    return f"{result['missing_verdict']}/{result['texts']}"
+
+
 _REASONS = (
     ("number not a fact", "unmatched"),
     ("verdict contradiction", "contradictions"),
@@ -307,6 +317,7 @@ def render_comparison(before: dict, after: dict, rubric: dict | None = None) -> 
     lines.append(f"| flagged texts | {before['flags']['flagged_texts']}/{before['flags']['texts']} | "
                  f"{after['flags']['flagged_texts']}/{after['flags']['texts']} |")
     lines.append(f"| action swaps (auto) | {_swaps(before)} | {_swaps(after)} |")
+    lines.append(f"| verdict not stated (auto) | {_missing_verdicts(before)} | {_missing_verdicts(after)} |")
     lines.append(f"| cost misattributions shown (auto) | {_misattributions(before)} | {_misattributions(after)} |")
     for title, key in _REASONS:
         lines.append(f"| first tries rejected: {title} | {_first_try_rejections(before, key)} | "

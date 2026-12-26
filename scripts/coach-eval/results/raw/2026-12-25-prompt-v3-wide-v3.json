@@ -9770,7 +9770,11 @@
       "texts": 395,
       "unclassified": 0
     },
-    "template": 5
+    "template": 5,
+    "verdicts": {
+      "missing_verdict": 74,
+      "texts": 395
+    }
   },
   "seed": 81
 }

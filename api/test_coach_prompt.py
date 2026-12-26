@@ -751,11 +751,11 @@ def _user(name, mode="review"):
 
 # Change both together: any edit to SYSTEM_PROMPT, the user-message format or
 # generation_params must bump PROMPT_VERSION, then re-pin this hash.
-SYSTEM_PROMPT_SHA256 = "f795599a0652994b3c1fe3b0ca5d07b216de6f0ea533144a42570669cdaa9439"
+SYSTEM_PROMPT_SHA256 = "d55f3739d1a7d8afa6a33ba4a3f2374cc1135d90d47b2ae4e0432be743ca994d"
 
 
 def test_system_prompt_is_pinned_to_prompt_version():
-    assert PROMPT_VERSION == "coach-prompt:v3"
+    assert PROMPT_VERSION == "coach-prompt:v4"
     assert hashlib.sha256(SYSTEM_PROMPT.encode()).hexdigest() == SYSTEM_PROMPT_SHA256
 
 
@@ -797,7 +797,7 @@ Equity: 54.1%
 Graded by: solver
 Your action: Call
 Verdict: Correct
-Why: Call is one of the solver's best options here; Fold would cost 2bb.
+Why: Call is one of the solver's best options here; Fold would cost 2bb more than Call.
 Options:
 - Fold: solver frequency 0%, costs 2bb
 - Call: solver frequency 58.4%, best (your action)
@@ -1049,6 +1049,8 @@ EXTRA_FIXTURES = [
         _action("f", 1, "Fold", "fold", None, 0.0, 0.463, False),
     ]),
     _preflop_btn("AKs", 0.0, 2.07, 0.368, "correct", chosen="r"),
+    # #83 N5: a best raise whose Fold cost is inside the margin of error.
+    _preflop_btn("A5s", 0.0, 0.05, 0.39, "correct", chosen="r"),
 ]
 
 
@@ -1080,9 +1082,11 @@ def test_why_preflop_correct_inside_margin():
 
 
 def test_why_preflop_correct_over_margin():
+    # #83: v3 said "too small to count as a mistake"; the model copied
+    # "mistake" and grounding rejected it as contradicting "Correct".
     assert _why("33") == (
         "Why: It costs 0.37bb against the best option, but after the solver's "
-        "margin of error (0.31bb) the difference is too small to count as a mistake."
+        "margin of error (0.31bb) it is close enough to count as correct."
     )
 
 
@@ -1117,7 +1121,8 @@ def test_why_preflop_inaccuracy_mentions_tolerance():
 def test_why_chosen_is_sole_best():
     row, actions = _preflop_btn("AKs", 0.0, 2.07, 0.368, "correct", chosen="r")
     content = build_messages(_facts(row, actions), "review")[1]["content"]
-    assert "Why: Raise to 2.5bb is the solver's best option here; Fold would cost 2.07bb." in content
+    assert ("Why: Raise to 2.5bb is the solver's best option here; Fold would cost 2.07bb more "
+            "than Raise to 2.5bb.") in content
 
 
 def test_loss_that_rounds_to_zero_says_almost_nothing():
@@ -1314,7 +1319,7 @@ def test_a_bet_that_was_not_best_is_named_before_the_check():
 @pytest.mark.parametrize("mode", ["live", "review"])
 def test_best_action_why_line_gives_the_next_option_and_its_cost(mode):
     content = _user("A", mode)
-    assert "Why: Call is one of the solver's best options here; Fold would cost 2bb." in content
+    assert "Why: Call is one of the solver's best options here; Fold would cost 2bb more than Call." in content
     assert _instruction(_facts(ROW_A, ACTIONS_A), mode).endswith(
         "and give the reason in the Why line. Add no other reason."
     )
@@ -1328,14 +1333,15 @@ def test_best_action_why_names_the_cheapest_non_best_option():
     ]
     row = {**ROW_UNGRADED, "verdict": "correct", "grading_source": "solver"}
     assert _why_line(_facts(row, actions)) == (
-        "Why: Check is the solver's best option here; Bet to 7.5bb would cost 0.05bb."
+        "Why: Check is the solver's best option here; Bet to 7.5bb would cost 0.05bb more than Check."
     )
 
 
 def test_preflop_best_raise_why_names_the_fold_cost():
     row, actions = _preflop_btn("A7o", 0.0, 2.07, 0.3, "correct", chosen="r")
     assert _why_line(_facts(row, actions)) == (
-        "Why: Raise to 2.5bb is the solver's best option here; Fold would cost 2.07bb."
+        "Why: Raise to 2.5bb is the solver's best option here; Fold would cost 2.07bb more than "
+        "Raise to 2.5bb."
     )
 
 
@@ -1349,9 +1355,15 @@ def test_best_action_when_every_option_is_best_names_no_other():
 
 
 def test_best_action_next_option_that_rounds_to_zero_costs_almost_nothing():
-    row, actions = _preflop_btn("72o", 0.0, 0.004, 0.285, "correct", chosen="r")
+    # Without a margin of error (postflop); preflop it is inside the margin (#83 N5).
+    actions = [
+        _action("X", 0, "Check", "check", None, 0.6, 0.0, True),
+        _action("B33", 1, "Bet to 3.3bb", "bet", 3.3, 0.4, 0.004, False),
+    ]
+    row = {**ROW_UNGRADED, "verdict": "correct", "grading_source": "solver"}
     assert _why_line(_facts(row, actions)) == (
-        "Why: Raise to 2.5bb is the solver's best option here; Fold would cost almost nothing."
+        "Why: Check is the solver's best option here; Bet to 3.3bb would cost almost nothing more "
+        "than Check."
     )
 
 
@@ -1381,3 +1393,86 @@ def test_system_prompt_asks_for_each_thing_once():
 def _why_line(facts):
     return next(line for line in build_messages(facts, "review")[1]["content"].splitlines()
                 if line.startswith("Why:"))
+
+
+# --------------------------------------------------------------------------
+# #83: prompt v4, a cost always names both options, no loss inside the
+# margin of error as a reason, no "mistake" in a correct Why line
+# --------------------------------------------------------------------------
+
+_NEGATIVE_WORDS = re.compile(r"\b(?:mistakes?|blunders?|inaccura\w*|misplay\w*|wrong|errors?)\b", re.I)
+
+
+def _named_facts():
+    for name in ALL_FIXTURES:
+        yield name, _facts(*ALL_FIXTURES[name])
+
+
+@pytest.mark.parametrize("mode", ["live", "review"])
+def test_every_cost_in_a_best_action_why_line_names_both_options(mode):
+    """S1: "costing 0.82bb" attached to the chosen action; v4 says "more than <chosen>"."""
+    for name, facts in _named_facts():
+        chosen = next((a for a in facts.actions if a.is_chosen), None)
+        if chosen is None or not chosen.is_best:
+            continue
+        why = _why_line(facts)
+        if "would cost" in why:
+            assert why.endswith(f" more than {prompt_module._label(chosen)}."), (name, why)
+
+
+def test_preflop_best_action_does_not_cite_a_loss_inside_the_margin_of_error():
+    """N5: preflop, SE 0.39, Fold 0.05: the loss is noise, so it is not the reason."""
+    row, actions = _preflop_btn("A5s", 0.0, 0.05, 0.39, "correct", chosen="r")
+    why = _why_line(_facts(row, actions))
+    assert why == (
+        "Why: Raise to 2.5bb is the solver's best option here; Fold is close behind, inside the "
+        "solver's margin of error (0.39bb)."
+    )
+    assert "0.05" not in why
+    # The cost is still a fact in the Options list, and still in numbers().
+    content = build_messages(_facts(row, actions), "review")[1]["content"]
+    assert "- Fold: costs 0.05bb" in content
+
+
+def test_preflop_best_action_over_the_margin_still_cites_the_cost():
+    row, actions = _preflop_btn("A5s", 0.0, 0.4, 0.39, "correct", chosen="r")
+    assert _why_line(_facts(row, actions)) == (
+        "Why: Raise to 2.5bb is the solver's best option here; Fold would cost 0.4bb more than "
+        "Raise to 2.5bb."
+    )
+
+
+def test_preflop_loss_exactly_at_the_margin_counts_as_inside():
+    row, actions = _preflop_btn("A5s", 0.0, 0.39, 0.39, "correct", chosen="r")
+    assert "close behind, inside the solver's margin of error (0.39bb)" in _why_line(_facts(row, actions))
+
+
+def test_preflop_loss_that_rounds_to_zero_is_inside_the_margin():
+    row, actions = _preflop_btn("72o", 0.0, 0.004, 0.285, "correct", chosen="r")
+    assert _why_line(_facts(row, actions)) == (
+        "Why: Raise to 2.5bb is the solver's best option here; Fold is close behind, inside the "
+        "solver's margin of error (0.28bb)."  # SE 0.285 -> toFixed(2) "0.28"
+    )
+
+
+def test_no_why_line_for_a_correct_or_acceptable_play_uses_a_negative_word():
+    """Grounding rejects "mistake" on a correct play, so the Why line must not offer it."""
+    for name, facts in _named_facts():
+        if facts.verdict not in ("correct", "acceptable"):
+            continue
+        why = _why_line(facts)
+        cleaned = why.replace("margin of error", "")
+        assert not _NEGATIVE_WORDS.search(cleaned), (name, why)
+
+
+def test_correct_over_margin_why_line_grounds_with_its_own_wording():
+    from api.coach.grounding import check
+
+    facts = _facts(*ALL_FIXTURES["33"])
+    why = _why_line(facts).removeprefix("Why: ")
+    assert check("You folded, which was correct. " + why, facts).ok
+
+
+def test_system_prompt_forbids_comparing_equity_between_options():
+    """N1: "the equity of calling is lower than the equity of folding" was invented."""
+    assert "never compare equity between options" in SYSTEM_PROMPT

@@ -154,6 +154,7 @@ def run(cases: list[dict], engine: EngineClient, *, label: str, out: Path,
         modes: tuple[str, ...] = ("live", "review"), echo: bool = True) -> dict:
     import flags
     import swaps
+    import verdicts
 
     rows, samples = [], []
     for case in cases:
@@ -175,6 +176,7 @@ def run(cases: list[dict], engine: EngineClient, *, label: str, out: Path,
         "flags": flags.count([s for s in samples if s["source"] != "template"]),
         "swaps": swaps.count([s for s in samples if s["source"] != "template"]),
         "first_try_rejections": first_try_rejections(rows, modes),
+        "verdicts": verdicts.count([s for s in samples if s["source"] != "template"]),
         "cases": rows,
     }
     out.parent.mkdir(parents=True, exist_ok=True)
@@ -224,6 +226,7 @@ def main(argv: list[str] | None = None) -> int:
           f"template {s['template_pct']}%, length-capped {s['finish_length']}; "
           f"flags {data['flags']['flagged_texts']}/{data['flags']['texts']}, "
           f"action swaps {data['swaps']['swapped_texts']}/{data['swaps']['texts']}; "
+          f"verdict missing {data['verdicts']['missing_verdict']}/{data['verdicts']['texts']}; "
           f"first tries rejected {data['first_try_rejections']}")
     return 0
 

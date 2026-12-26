@@ -122,3 +122,8 @@ def test_committed_raw_files_recompute_their_recorded_numbers():
             got = rawdata.recompute_wide(raw)
             for key, value in raw["recorded"].items():
                 assert got[key] == value, (path.name, key)
+
+
+def test_recompute_wide_counts_missing_verdicts_on_shown_texts():
+    out = rawdata.recompute_wide(rawdata.wide_raw(_diag(), seed=83, issue="#83"))
+    assert out["verdicts"] == {"texts": 1, "missing_verdict": 0}

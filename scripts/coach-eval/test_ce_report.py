@@ -200,3 +200,12 @@ def test_facts_for_reads_the_committed_eval_set():
     facts = report._facts_for("fresh83-preflop-01")
     assert facts is not None and facts.street == "preflop"
     assert report._facts_for("no-such-case") is None
+
+
+def test_before_after_table_counts_texts_that_never_state_the_verdict(monkeypatch):
+    monkeypatch.setattr(report, "_facts_for", lambda case_id: None)
+    before, after = make_run("v3"), make_run("v4")
+    after["cases"][1]["live"]["text"] = "You checked, a blunder."  # river-02 is a blunder
+    md = report.render_comparison(before, after)
+    # make_run's correct case texts never say "correct"; its blunder texts never say "blunder".
+    assert "| verdict not stated (auto) | 4/4 | 3/4 |" in md
