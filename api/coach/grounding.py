@@ -143,8 +143,9 @@ D11. Option-cost attribution (#83, S1). Grounding was value-level only, so
     cost 0.82bb." is a known false positive: one retry, then the template).
     An option named only as the baseline of "more than" ("Call, costing
     0.91bb more than Fold") does not count as naming it. When the chosen
-    action is best, "saves/saving 0.82bb" needs no option name: a best action
-    saves exactly each other option's cost.
+    action is best, "saves/saving 0.82bb" needs no option name (a best action
+    saves exactly each other option's cost), but naming a different option
+    ("saving 0.2bb compared with Call" when 0.2bb is Raise's cost) still fails.
     On the 2,581 distinct texts the eval had kept by #83 it flagged 46, and
     every one put a cost on the wrong option. It runs even with
     ``verdict_check=False``. The template never states another option's cost.
@@ -823,21 +824,32 @@ def _misattributed(normal: str, masked: str, facts: DecisionFacts) -> list[str]:
     owners = _owned_costs(facts)
     if not owners:
         return []
-    chosen_best = any(a.is_chosen and a.is_best for a in facts.actions)
+    chosen = next((a for a in facts.actions if a.is_chosen), None)
+    chosen_best = chosen is not None and chosen.is_best
+    others = "|".join(
+        _FORMS[k] for k in {a.kind for a in facts.actions if not a.is_chosen}
+        if k in _FORMS and (chosen is None or k != chosen.kind)
+    )
     out: list[str] = []
     for start, end in _sentence_spans(normal):
         for number in _extract(masked[start:end]):
             acts = owners.get(number.value) if number.unit == "bb" else None
             if not acts:
                 continue
-            # A best action saves exactly each other option's cost (v4's Why
-            # line: "it saves 0.82bb compared with Fold"), so that is true.
-            if chosen_best and _SAVES.search(normal[start : start + number.start]):
-                continue
             forms = "|".join(_FORMS[a.kind] for a in acts if a.kind in _FORMS)
             named = _BASELINE.sub(" ", normal[start:end])
-            if not forms or not re.search(rf"\b(?:{forms})\b", named, re.I):
-                out.append(number.raw)
+            if forms and re.search(rf"\b(?:{forms})\b", named, re.I):
+                continue
+            # A best action saves exactly each other option's cost (v4's Why
+            # line: "it saves 0.82bb compared with Fold"), so "saving 0.82bb"
+            # is true, unless the sentence names a different option instead.
+            if (
+                chosen_best
+                and _SAVES.search(normal[start : start + number.start])
+                and not (others and re.search(rf"\b(?:{others})\b", named, re.I))
+            ):
+                continue
+            out.append(number.raw)
     return out
 
 

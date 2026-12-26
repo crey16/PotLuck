@@ -1329,6 +1329,14 @@ S1_TWO = _facts(
     ),
 )
 S1_UNKNOWN = dataclasses.replace(S1_NB, grading_source="reference")
+# Turn: Fold chosen and best; Call costs 0.25bb, Raise 0.2bb.
+S1_FOLD = _facts(
+    actions=(
+        _act("Fold", "fold", None, 70.0, 0.0, chosen=True, best=True),
+        _act("Call", "call", None, 20.0, 0.25),
+        _act("Raise to 9bb", "raise", 9.0, 10.0, 0.2),
+    ),
+)
 
 S1_CASES = [
     # --- flagged: the cost is stated, but its option is not named ---
@@ -1354,7 +1362,12 @@ S1_CASES = [
     ("You raised to 2.5bb, saving 0.82bb.", S1_PF, []),
     ("Raising saved you 0.82bb, the solver's best option.", S1_PF, []),
     ("You called; it saves 0.91bb compared with folding.", S1_BB, []),
-    # ... but a chosen action that was not best saves nothing.
+    ("You folded, saving 0.2bb compared with raising.", S1_FOLD, []),
+    ("You folded, saving 0.2bb.", S1_FOLD, []),
+    # ... but naming the wrong option is still wrong: against Call it saves 0.25bb.
+    ("You folded, saving 0.2bb compared with Call.", S1_FOLD, ["0.2bb"]),
+    ("You folded, the best option, saving 0.25bb compared with Call.", S1_FOLD, []),
+    # ... and a chosen action that was not best saves nothing.
     ("You called, saving 1.2bb.", S1_NB, ["1.2bb"]),
     # Known false positive: the option is named only in the sentence before.
     ("Fold was the other option. It would cost 0.82bb.", S1_PF, ["0.82bb"]),
@@ -1409,7 +1422,7 @@ def test_ground_retries_a_misattributed_cost_then_uses_the_good_retry():
     assert "Fold would cost" in text
 
 
-@pytest.mark.parametrize("facts", [S1_PF, S1_BB, S1_TIE, S1_NB, S1_SHARED, S1_TWO, S1_UNKNOWN, A, Ab, R])
+@pytest.mark.parametrize("facts", [S1_PF, S1_BB, S1_TIE, S1_NB, S1_SHARED, S1_TWO, S1_UNKNOWN, S1_FOLD, A, Ab, R])
 @pytest.mark.parametrize("mode", ["live", "review"])
 def test_templates_never_misattribute(facts, mode):
     result = check(template_explanation(facts, mode), facts)
