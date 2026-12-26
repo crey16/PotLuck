@@ -129,8 +129,26 @@ D10. Template: deterministic, built only from stored facts, numbers
     option or, postflop, how often the solver plays the chosen action.
     Preflop never states a frequency (pure 0/100 best-response artifact).
 
-Known limit: grounding is value-level, not attribution-level. "58% equity"
-passes when equity is 54% but Call's frequency is 58%.
+D11. Option-cost attribution (#83, S1). Grounding was value-level only, so
+    "You raised to 2.5bb, the solver's best option, costing 0.82bb" passed
+    when 0.82bb is what Fold costs. A bb number in the text whose value is
+    the cost (EV loss) of a shown non-chosen option, and of nothing else that
+    is shown (pot, to-call, margin of error, an action amount, the chosen
+    action's own loss), must sit in a sentence that names that option by one
+    of its word forms (the D7 ``_FORMS``: "Fold", "folding", "laying it
+    down"). Otherwise it is reported in ``misattributed`` and the text fails.
+    Deliberately narrow, to keep false positives rare: values shared with
+    another fact are never judged, any option with that cost may be named,
+    and only the sentence is read (so "Fold was the other option. It would
+    cost 0.82bb." is a known false positive: one retry, then the template).
+    On the 2,581 distinct texts the eval had kept by #83 it flagged 46, and
+    every one put a cost on the wrong option. It runs even with
+    ``verdict_check=False``. The template never states another option's cost.
+
+Known limit: grounding is otherwise value-level, not attribution-level.
+"58% equity" passes when equity is 54% but Call's frequency is 58%, and a
+cost that names the right option word but the wrong option of that kind
+("Bet to 3.6bb" vs "Bet to 7.3bb") passes.
 """
 
 from __future__ import annotations
@@ -181,6 +199,7 @@ class GroundingResult:
     unmatched: list[str]
     contradictions: list[str] = field(default_factory=list)
     empty: bool = False
+    misattributed: list[str] = field(default_factory=list)
 
 
 def _check_mode(mode: str) -> None:
@@ -733,6 +752,72 @@ def _contradictions(text: str, facts: DecisionFacts) -> list[str]:
 
 
 # --------------------------------------------------------------------------
+# D11: option-cost attribution
+# --------------------------------------------------------------------------
+
+
+def _owned_costs(facts: DecisionFacts) -> dict[Decimal, list[ActionFact]]:
+    """bb values that are ONLY some shown non-chosen option's cost, with their options."""
+    if not facts.ev_known:
+        return {}
+    shown = (
+        facts.actions
+        if facts.alternatives_complete
+        else tuple(a for a in facts.actions if a.is_chosen)
+    )
+    other: set[Decimal] = set()
+    owners: dict[Decimal, list[ActionFact]] = {}
+    for value in (
+        facts.pot_bb,
+        None if facts.to_call_bb == 0 else facts.to_call_bb,
+        facts.ev_tolerance_bb,
+    ):
+        if value is not None:
+            other.add(Decimal(repr(value)))
+    for action in shown:
+        if action.amount_bb is not None:
+            other.add(Decimal(repr(action.amount_bb)))
+        loss = action.ev_loss_bb
+        if loss is None or action.is_best or loss == 0:
+            continue  # shown as "best" or "almost nothing", not a number
+        if action.is_chosen:
+            other.add(Decimal(repr(loss)))
+        else:
+            owners.setdefault(Decimal(repr(loss)), []).append(action)
+    return {v: acts for v, acts in owners.items() if v not in other}
+
+
+_SENTENCE_BREAK = re.compile(r"[.!?]+[\"')\]]*\s+")
+
+
+def _sentence_spans(text: str) -> list[tuple[int, int]]:
+    """Sentence spans, the last one with or without its full stop."""
+    spans, start = [], 0
+    for brk in _SENTENCE_BREAK.finditer(text):
+        spans.append((start, brk.start()))
+        start = brk.end()
+    if start < len(text):
+        spans.append((start, len(text)))
+    return spans
+
+
+def _misattributed(normal: str, masked: str, facts: DecisionFacts) -> list[str]:
+    owners = _owned_costs(facts)
+    if not owners:
+        return []
+    out: list[str] = []
+    for start, end in _sentence_spans(normal):
+        for number in _extract(masked[start:end]):
+            acts = owners.get(number.value) if number.unit == "bb" else None
+            if not acts:
+                continue
+            forms = "|".join(_FORMS[a.kind] for a in acts if a.kind in _FORMS)
+            if not forms or not re.search(rf"\b(?:{forms})\b", normal[start:end], re.I):
+                out.append(number.raw)
+    return out
+
+
+# --------------------------------------------------------------------------
 # check / clean
 # --------------------------------------------------------------------------
 
@@ -742,22 +827,26 @@ _CHATML = re.compile(r"<\|im_(?:start|end)\|>")
 def check(
     text: str, facts: DecisionFacts, *, verdict_check: bool = True
 ) -> GroundingResult:
-    """Is every number in ``text`` a stored fact, with no verdict contradiction?"""
+    """Is every number in ``text`` a stored fact, on the right option, with no
+    verdict contradiction?"""
     normal = _normalise(text)
     if not _CHATML.sub("", normal).strip():
         return GroundingResult(ok=False, unmatched=[], contradictions=[], empty=True)
     pct, bb = _fact_sets(facts)
     equity = _shown_equity(facts, pct)
+    masked = _mask(normal, facts)
     unmatched = [
         n.raw
-        for n in _extract(_mask(normal, facts))
+        for n in _extract(masked)
         if not _matches(n, pct, bb, equity, normal)
     ]
     contradictions = _contradictions(normal, facts) if verdict_check else []
+    misattributed = _misattributed(normal, masked, facts)
     return GroundingResult(
-        ok=not unmatched and not contradictions,
+        ok=not unmatched and not contradictions and not misattributed,
         unmatched=unmatched,
         contradictions=contradictions,
+        misattributed=misattributed,
     )
 
 
@@ -943,6 +1032,7 @@ def ground(
                 "attempt": attempt,
                 "unmatched": result.unmatched,
                 "contradictions": result.contradictions,
+                "misattributed": result.misattributed,
             },
         )
     return template_explanation(facts, mode), "template"
