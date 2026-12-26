@@ -141,6 +141,8 @@ D11. Option-cost attribution (#83, S1). Grounding was value-level only, so
     another fact are never judged, any option with that cost may be named,
     and only the sentence is read (so "Fold was the other option. It would
     cost 0.82bb." is a known false positive: one retry, then the template).
+    An option named only as the baseline of "more than" ("Call, costing
+    0.91bb more than Fold") does not count as naming it.
     On the 2,581 distinct texts the eval had kept by #83 it flagged 46, and
     every one put a cost on the wrong option. It runs even with
     ``verdict_check=False``. The template never states another option's cost.
@@ -801,6 +803,17 @@ def _sentence_spans(text: str) -> list[tuple[int, int]]:
     return spans
 
 
+# "costing 0.91bb more than Fold": the option named after "more than" is the
+# baseline, not the one that costs, so it does not count as naming the owner.
+# ("less than Fold" is the true way round and "compared with" can be either,
+# so both count as naming it.)
+_BASELINE = re.compile(
+    r"\bmore\s+than\s+(?:the\s+)?[A-Za-z][\w-]*"
+    r"(?:\s+(?:to|it\s+down|down)(?:\s+\d+(?:\.\d+)?\s*bb)?)?",
+    re.I,
+)
+
+
 def _misattributed(normal: str, masked: str, facts: DecisionFacts) -> list[str]:
     owners = _owned_costs(facts)
     if not owners:
@@ -812,7 +825,8 @@ def _misattributed(normal: str, masked: str, facts: DecisionFacts) -> list[str]:
             if not acts:
                 continue
             forms = "|".join(_FORMS[a.kind] for a in acts if a.kind in _FORMS)
-            if not forms or not re.search(rf"\b(?:{forms})\b", normal[start:end], re.I):
+            named = _BASELINE.sub(" ", normal[start:end])
+            if not forms or not re.search(rf"\b(?:{forms})\b", named, re.I):
                 out.append(number.raw)
     return out
 

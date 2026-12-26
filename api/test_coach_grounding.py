@@ -1342,11 +1342,20 @@ S1_CASES = [
     ("You called, costing 1.2bb, an inaccuracy.", S1_NB, ["1.2bb"]),
     ("You raised to 2.5bb, costing 0.82bb", S1_PF, ["0.82bb"]),  # no full stop
     ("You raised to 4.5bb! Calling was best? It costs 0.8bb.", S1_TIE, ["0.8bb"]),
+    # Reversed: the owner is named only as the baseline ("more than Fold").
+    ("The solver's best option was to Call, costing 0.91bb more than Fold.", S1_BB, ["0.91bb"]),
+    ("You called, costing 0.91bb more than folding.", S1_BB, ["0.91bb"]),
+    # "less than <option>" is true ("Call cost 0.91bb less than folding").
+    ("You called, which cost 0.91bb less than folding.", S1_BB, []),
+    # "compared with" can be either way round, so it is left alone.
+    ("Calling cost 0.91bb compared with Fold.", S1_BB, []),
+    ("This is a big loss compared to folding, which would have cost 0.91bb.", S1_BB, []),
     # Known false positive: the option is named only in the sentence before.
     ("Fold was the other option. It would cost 0.82bb.", S1_PF, ["0.82bb"]),
     # --- passes ---
     ("You raised to 2.5bb, the solver's best option; Fold would cost 0.82bb more.", S1_PF, []),
     ("You raised to 2.5bb. Fold would cost 0.82bb more than Raise to 2.5bb.", S1_PF, []),
+    ("Fold would cost 0.82bb more than raising, so you raised.", S1_PF, []),
     ("Folding would have cost 0.82bb, so raising was the solver's best option.", S1_PF, []),
     ("You called; laying it down would cost 0.91bb.", S1_BB, []),
     ("You raised to 4.5bb, one of the best options; folding would cost 0.8bb.", S1_TIE, []),
