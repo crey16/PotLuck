@@ -123,7 +123,8 @@ def _sample(case: dict, mode: str, result: dict) -> dict:
         "source": result["source"], "attempts": len(result["attempts"]), "text": result["text"],
         "wall_s": sum(a["wall_s"] for a in result["attempts"]), "elapsed_s": None,
         "street": case["street"], "verdict": case["verdict"], "split": case["split"],
-        "chosen_is_best": case["chosen_is_best"], "finish_reason": last.get("finish_reason"),
+        "chosen_is_best": case["chosen_is_best"], "chosen_label": case["chosen_label"],
+        "finish_reason": last.get("finish_reason"),
         "prompt_tokens": last.get("prompt_tokens"), "cached_tokens": last.get("cached_tokens"),
         "generated_tokens": last.get("generated_tokens"), "cached": False,
     }
@@ -132,6 +133,7 @@ def _sample(case: dict, mode: str, result: dict) -> dict:
 def run(cases: list[dict], engine: EngineClient, *, label: str, out: Path,
         modes: tuple[str, ...] = ("live", "review"), echo: bool = True) -> dict:
     import flags
+    import swaps
 
     rows, samples = [], []
     for case in cases:
@@ -151,6 +153,7 @@ def run(cases: list[dict], engine: EngineClient, *, label: str, out: Path,
         "prompt_version": PROMPT_VERSION,
         "summary": metrics.block(samples),
         "flags": flags.count([s for s in samples if s["source"] != "template"]),
+        "swaps": swaps.count([s for s in samples if s["source"] != "template"]),
         "cases": rows,
     }
     out.parent.mkdir(parents=True, exist_ok=True)
@@ -197,7 +200,8 @@ def main(argv: list[str] | None = None) -> int:
     print(f"\n{args.label} ({PROMPT_VERSION}): {s['engine_called']} calls, first try "
           f"{s['grounded_first_pct']}%, after retry {s['grounded_after_retry_pct']}%, "
           f"template {s['template_pct']}%, length-capped {s['finish_length']}; "
-          f"flags {data['flags']['flagged_texts']}/{data['flags']['texts']}")
+          f"flags {data['flags']['flagged_texts']}/{data['flags']['texts']}, "
+          f"action swaps {data['swaps']['swapped_texts']}/{data['swaps']['texts']}")
     return 0
 
 

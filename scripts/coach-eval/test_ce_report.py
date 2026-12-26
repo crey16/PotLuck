@@ -131,3 +131,10 @@ def test_final_report_carries_extra_sections():
     md = report.render_final(make_run("v1"), make_run("v2"), notes="## Tuning\n\nDraft table here.")
     assert "## Tuning\n\nDraft table here." in md
     assert md.index("## Tuning") < md.index("## Known limits")
+
+
+def test_before_after_table_counts_action_swaps():
+    before, after = make_run("v2"), make_run("v3")
+    before["cases"][0]["live"]["text"] = "You bet to 3.6bb, which is correct."
+    md = report.render_comparison(before, after)
+    assert "| action swaps (auto) | 1/4 | 0/4 |" in md
