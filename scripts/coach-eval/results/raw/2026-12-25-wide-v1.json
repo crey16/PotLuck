@@ -9870,8 +9870,9 @@
       "unmatched": 14
     },
     "flags": {
-      "flagged_texts": 79,
+      "flagged_texts": 81,
       "flags": {
+        "equity_by_option": 2,
         "other_players": 10,
         "pot_odds": 23,
         "should_on_right": 39,

@@ -17,6 +17,12 @@ POSITIVE = [
     ("reads", "Without reads, checking is fine."),
     ("reads", "If you have a read on them, bet."),
     ("always", "You should always fold this hand."),
+    # #83 N1: equity belongs to the hand, never to one option.
+    ("equity_by_option", "The equity of calling is 25.5%, which is lower than folding."),
+    ("equity_by_option", "The equity of Check is 98.4%."),
+    ("equity_by_option", "Your equity of 45.5% is higher than the 33.3% equity of betting."),
+    ("equity_by_option", "Folding is the best option with 31.4% equity."),
+    ("equity_by_option", "Call and Raise both have a 62.4% equity chance."),
 ]
 
 NEGATIVE = [
@@ -28,6 +34,9 @@ NEGATIVE = [
     ("gto", "You got top pair."),
     ("reads", "It reads as a strong line on the board."),
     ("always", "The solver mostly bets here."),
+    ("equity_by_option", "Your equity was 26.7%, and it cost 1.15bb to call."),
+    ("equity_by_option", "You called with 54.1% equity, which was correct."),
+    ("equity_by_option", "You raised to 4.5bb, and your equity is 45.9%."),
 ]
 
 

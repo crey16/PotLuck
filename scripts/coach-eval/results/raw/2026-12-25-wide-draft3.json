@@ -9752,8 +9752,9 @@
       "unmatched": 7
     },
     "flags": {
-      "flagged_texts": 1,
+      "flagged_texts": 16,
       "flags": {
+        "equity_by_option": 15,
         "pot_odds": 1
       },
       "texts": 396

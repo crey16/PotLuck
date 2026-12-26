@@ -9767,9 +9767,10 @@
       "unmatched": 3
     },
     "flags": {
-      "flagged_texts": 16,
+      "flagged_texts": 24,
       "flags": {
         "bluff": 3,
+        "equity_by_option": 8,
         "pot_odds": 13
       },
       "texts": 397

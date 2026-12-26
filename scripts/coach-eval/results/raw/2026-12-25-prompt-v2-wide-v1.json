@@ -9896,9 +9896,10 @@
       "unmatched": 14
     },
     "flags": {
-      "flagged_texts": 66,
+      "flagged_texts": 70,
       "flags": {
         "bluff": 3,
+        "equity_by_option": 4,
         "gto": 1,
         "other_players": 5,
         "pot_odds": 11,
