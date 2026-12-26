@@ -17,7 +17,7 @@ scored 83%, 83% and 62%. Earlier reports: #78's v2
 
 | file | what |
 |---|---|
-| `eval-set.json` | the 90 committed cases: #61's 30, #78's 30-case `fresh` holdout and #81's 30-case `fresh81` (see below) |
+| `eval-set.json` | the 120 committed cases: #61's 30, #78's 30-case `fresh` holdout, #81's 30-case `fresh81` and #83's 30-case `fresh83` (see below) |
 | `build_eval_set.py` | builds `eval-set.json` from the #44 fixture (`--check` to verify) |
 | `seed_db.py` | seeds the cases into the local DB through the real play API, as player2 |
 | `serve-api.sh` | runs the API for the eval: loopback engine, no `--reload`, coach log to `.local/` |
@@ -26,9 +26,11 @@ scored 83%, 83% and 62%. Earlier reports: #78's v2
 | `diagnose.py` | in-process tuning tool: shows rejected texts and why (not for final numbers) |
 | `rubric.py` | blind rubric export/import for an independent scorer |
 | `report.py` | writes run reports and the before/after report (with a sanitizer) |
-| `swaps.py` | automatic action-swap count ("You checked" when the player bet), shown by `diagnose.py` and the before/after table |
+| `swaps.py` | automatic action-swap count ("You checked", "your check", "Checking was a blunder" when the player bet), shown by `diagnose.py` and the before/after table |
+| `verdicts.py` | automatic count of texts that never state their verdict (#83) |
+| `rawdata.py` | writes and re-checks `results/raw/`: every rubric score and every wide-sample text, so the numbers can be recomputed (#83) |
 | `client.py`, `cache.py`, `logparse.py`, `metrics.py`, `flags.py`, `casefacts.py`, `localonly.py` | helpers |
-| `results/` | committed results: `<date>-<label>.{json,md}` and the final `<date>.md` |
+| `results/` | committed results: `<date>-<label>.{json,md}` and the final `<date>.md`; `results/raw/` holds the rubric scores and wide samples |
 | `.local/` | git-ignored: decision ids, API logs, engine key, rubric key and scores |
 
 Tests: `.venv/bin/python -m pytest scripts/coach-eval` and
@@ -58,7 +60,16 @@ the set also holds 30 `fresh81-*` cases in split **`fresh81`**:
 - the same quotas as `fresh`;
 - built with seed 81 on fixture hands that none of the 60 earlier cases and neither earlier wide sample used (#61's seed 200 and #78's seed 78; `build_eval_set.seen_wide_samples` rebuilds both exactly as they were drawn).
 
-The first 60 cases stay byte for byte the same (a test pins their hash). Measure with `run_eval.py --split fresh81` and `rubric.py export --split fresh81`. `diagnose.py --wide N` now uses `--wide-seed 81` by default and skips all 90 case hands and both earlier samples; `--wide-seed 78` or `--wide-seed 200` rebuilds that earlier sample.
+The first 60 cases stay byte for byte the same (a test pins their hash). Measure with `run_eval.py --split fresh81` and `rubric.py export --split fresh81`.
+
+**Third fresh split (#83).** By #83 the `fresh81` split and #81's seed-81
+wide sample had been read too, and only 26 of the fixture's 120 hands were
+still unseen, too few for 30 cases on distinct hands. So the 30 `fresh83-*`
+cases in split **`fresh83`**:
+- use the same quotas as `fresh`;
+- are drawn with seed 83 from a pool of 120 **pack** hands (`build_eval_set.pack_hands`) that none of the 90 earlier cases and none of the three earlier wide samples (seeds 200, 78 and 81) used. Each pool hand's steps are the line a fixture hand would record: the continuing preflop action, then the most frequent action at each later hero node. The play API accepts any pack hand, so `seed_db.py` seeds them like the others.
+
+The first 90 cases stay byte for byte the same (a test pins their hash). Measure with `run_eval.py --split fresh83` and `rubric.py export --split fresh83`. `diagnose.py --wide N` now uses `--wide-seed 83` by default and skips all 120 case hands and the three earlier samples; `--wide-seed 81`, `78` or `200` rebuilds that earlier sample exactly.
 
 Each case stores every step up to and through the target decision. A
 postflop case then continues with the most frequent action at each later
@@ -173,6 +184,24 @@ window.
 - Results contain no emails, user or decision ids, tokens, home paths, or the
   local user or host name. `report.sanitize` refuses to write anything that
   does.
+
+### Raw data (#83)
+
+Every headline number can be recomputed from committed data:
+
+```sh
+$PY scripts/coach-eval/rawdata.py rubric --name 2026-12-25-prompt-vN --issue '#NN' --runs vA-split vB-split
+$PY scripts/coach-eval/rawdata.py wide --name 2026-12-25-prompt-vN --issue '#NN' --seed NN \
+  scripts/coach-eval/.local/diagnose-vA-wide200-sNN.json scripts/coach-eval/.local/diagnose-vB-wide200-sNN.json
+$PY scripts/coach-eval/rawdata.py check     # recomputes every file in results/raw/
+```
+
+`results/raw/` holds the rubric items (label, case, mode, F/N/C and the scored
+text) and the wide samples (shown text, source and every attempt's text and
+rejection reasons) for #61, #78, #81 and #83. Swaps, flags and missing
+verdicts are recounted with today's counters, so an older number can differ
+from what its report printed when a counter has since been widened (the
+report says so where it matters).
 
 ## Reseeding
 

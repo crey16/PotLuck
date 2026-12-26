@@ -251,10 +251,12 @@ def _why(facts: DecisionFacts, chosen: ActionFact | None) -> str | None:
             # N5 (#83): a loss inside the margin of error is noise, not a reason.
             return (f"{why}; {_label(nearest)} is close behind, inside the solver's "
                     f"margin of error ({_bb(tolerance)}).")
-        # S1 (#83): "would cost 2.07bb" was moved onto the chosen action
-        # ("best option, costing 2.07bb"), so the cost names both options.
-        return (f"{why}; {_label(nearest)} would cost {_cost(nearest.ev_loss_bb)} more "
-                f"than {_label(chosen)}.")
+        # S1 (#83): v3's "Fold would cost 2.07bb" was moved onto the chosen
+        # action ("best option, costing 2.07bb"), and draft "Fold would cost
+        # 2.07bb more than Call" was reversed ("Call, costing 2.07bb more
+        # than Fold"). Saying what the chosen action saves keeps the number
+        # on the chosen action, the right way round.
+        return f"{why}; it saves {_cost(nearest.ev_loss_bb)} compared with {_label(nearest)}."
     loss = chosen.ev_loss_bb
     if loss is None:
         return None

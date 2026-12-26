@@ -142,7 +142,9 @@ D11. Option-cost attribution (#83, S1). Grounding was value-level only, so
     and only the sentence is read (so "Fold was the other option. It would
     cost 0.82bb." is a known false positive: one retry, then the template).
     An option named only as the baseline of "more than" ("Call, costing
-    0.91bb more than Fold") does not count as naming it.
+    0.91bb more than Fold") does not count as naming it. When the chosen
+    action is best, "saves/saving 0.82bb" needs no option name: a best action
+    saves exactly each other option's cost.
     On the 2,581 distinct texts the eval had kept by #83 it flagged 46, and
     every one put a cost on the wrong option. It runs even with
     ``verdict_check=False``. The template never states another option's cost.
@@ -814,15 +816,23 @@ _BASELINE = re.compile(
 )
 
 
+_SAVES = re.compile(r"\bsav(?:e|es|ed|ing)\b(?:\s+[\w']+){0,2}\s*$", re.I)
+
+
 def _misattributed(normal: str, masked: str, facts: DecisionFacts) -> list[str]:
     owners = _owned_costs(facts)
     if not owners:
         return []
+    chosen_best = any(a.is_chosen and a.is_best for a in facts.actions)
     out: list[str] = []
     for start, end in _sentence_spans(normal):
         for number in _extract(masked[start:end]):
             acts = owners.get(number.value) if number.unit == "bb" else None
             if not acts:
+                continue
+            # A best action saves exactly each other option's cost (v4's Why
+            # line: "it saves 0.82bb compared with Fold"), so that is true.
+            if chosen_best and _SAVES.search(normal[start : start + number.start]):
                 continue
             forms = "|".join(_FORMS[a.kind] for a in acts if a.kind in _FORMS)
             named = _BASELINE.sub(" ", normal[start:end])

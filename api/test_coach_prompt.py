@@ -797,7 +797,7 @@ Your equity: 54.1%
 Graded by: solver
 Your action: Call
 Verdict: Correct
-Why: Call is one of the solver's best options here; Fold would cost 2bb more than Call.
+Why: Call is one of the solver's best options here; it saves 2bb compared with Fold.
 Options:
 - Fold: solver frequency 0%, costs 2bb
 - Call: solver frequency 58.4%, best (your action)
@@ -1121,8 +1121,7 @@ def test_why_preflop_inaccuracy_mentions_tolerance():
 def test_why_chosen_is_sole_best():
     row, actions = _preflop_btn("AKs", 0.0, 2.07, 0.368, "correct", chosen="r")
     content = build_messages(_facts(row, actions), "review")[1]["content"]
-    assert ("Why: Raise to 2.5bb is the solver's best option here; Fold would cost 2.07bb more "
-            "than Raise to 2.5bb.") in content
+    assert "Why: Raise to 2.5bb is the solver's best option here; it saves 2.07bb compared with Fold." in content
 
 
 def test_loss_that_rounds_to_zero_says_almost_nothing():
@@ -1319,7 +1318,7 @@ def test_a_bet_that_was_not_best_is_named_before_the_check():
 @pytest.mark.parametrize("mode", ["live", "review"])
 def test_best_action_why_line_gives_the_next_option_and_its_cost(mode):
     content = _user("A", mode)
-    assert "Why: Call is one of the solver's best options here; Fold would cost 2bb more than Call." in content
+    assert "Why: Call is one of the solver's best options here; it saves 2bb compared with Fold." in content
     assert _instruction(_facts(ROW_A, ACTIONS_A), mode).endswith(
         "and the reason in the Why line. Add no other reason."
     )
@@ -1333,15 +1332,14 @@ def test_best_action_why_names_the_cheapest_non_best_option():
     ]
     row = {**ROW_UNGRADED, "verdict": "correct", "grading_source": "solver"}
     assert _why_line(_facts(row, actions)) == (
-        "Why: Check is the solver's best option here; Bet to 7.5bb would cost 0.05bb more than Check."
+        "Why: Check is the solver's best option here; it saves 0.05bb compared with Bet to 7.5bb."
     )
 
 
 def test_preflop_best_raise_why_names_the_fold_cost():
     row, actions = _preflop_btn("A7o", 0.0, 2.07, 0.3, "correct", chosen="r")
     assert _why_line(_facts(row, actions)) == (
-        "Why: Raise to 2.5bb is the solver's best option here; Fold would cost 2.07bb more than "
-        "Raise to 2.5bb."
+        "Why: Raise to 2.5bb is the solver's best option here; it saves 2.07bb compared with Fold."
     )
 
 
@@ -1362,8 +1360,8 @@ def test_best_action_next_option_that_rounds_to_zero_costs_almost_nothing():
     ]
     row = {**ROW_UNGRADED, "verdict": "correct", "grading_source": "solver"}
     assert _why_line(_facts(row, actions)) == (
-        "Why: Check is the solver's best option here; Bet to 3.3bb would cost almost nothing more "
-        "than Check."
+        "Why: Check is the solver's best option here; it saves almost nothing compared with "
+        "Bet to 3.3bb."
     )
 
 
@@ -1410,14 +1408,17 @@ def _named_facts():
 
 @pytest.mark.parametrize("mode", ["live", "review"])
 def test_every_cost_in_a_best_action_why_line_names_both_options(mode):
-    """S1: "costing 0.82bb" attached to the chosen action; v4 says "more than <chosen>"."""
+    """S1: "costing 0.82bb" attached to the chosen action. v4 puts the number on the
+    chosen action the right way round: "it saves 0.82bb compared with Fold"."""
     for name, facts in _named_facts():
         chosen = next((a for a in facts.actions if a.is_chosen), None)
         if chosen is None or not chosen.is_best:
             continue
         why = _why_line(facts)
-        if "would cost" in why:
-            assert why.endswith(f" more than {prompt_module._label(chosen)}."), (name, why)
+        assert "would cost" not in why, (name, why)
+        if "saves" in why:
+            assert why.startswith(f"Why: {prompt_module._label(chosen)} is "), (name, why)
+            assert re.search(r"; it saves .+ compared with [A-Z][^.]*\.$", why), (name, why)
 
 
 def test_preflop_best_action_does_not_cite_a_loss_inside_the_margin_of_error():
@@ -1437,8 +1438,7 @@ def test_preflop_best_action_does_not_cite_a_loss_inside_the_margin_of_error():
 def test_preflop_best_action_over_the_margin_still_cites_the_cost():
     row, actions = _preflop_btn("A5s", 0.0, 0.4, 0.39, "correct", chosen="r")
     assert _why_line(_facts(row, actions)) == (
-        "Why: Raise to 2.5bb is the solver's best option here; Fold would cost 0.4bb more than "
-        "Raise to 2.5bb."
+        "Why: Raise to 2.5bb is the solver's best option here; it saves 0.4bb compared with Fold."
     )
 
 

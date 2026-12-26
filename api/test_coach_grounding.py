@@ -1350,6 +1350,12 @@ S1_CASES = [
     # "compared with" can be either way round, so it is left alone.
     ("Calling cost 0.91bb compared with Fold.", S1_BB, []),
     ("This is a big loss compared to folding, which would have cost 0.91bb.", S1_BB, []),
+    # "saves" on a best action is true against every other option (v4's Why line).
+    ("You raised to 2.5bb, saving 0.82bb.", S1_PF, []),
+    ("Raising saved you 0.82bb, the solver's best option.", S1_PF, []),
+    ("You called; it saves 0.91bb compared with folding.", S1_BB, []),
+    # ... but a chosen action that was not best saves nothing.
+    ("You called, saving 1.2bb.", S1_NB, ["1.2bb"]),
     # Known false positive: the option is named only in the sentence before.
     ("Fold was the other option. It would cost 0.82bb.", S1_PF, ["0.82bb"]),
     # --- passes ---
