@@ -1,48 +1,27 @@
 "use client";
 
 import Link from "next/link";
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { HandReview } from "./HandReview";
 import {
   getPlayHand,
-  listPlayHands,
-  listPlaySessions,
   updatePlayHand,
   type PlayHandReview,
   type PlayHandSummary,
-  type PlaySession,
 } from "@/lib/play/api";
-import { displayCards, statusCopy } from "@/lib/play/history";
-
-interface RecentState {
-  sessions: PlaySession[];
-  hands: PlayHandSummary[];
-}
-
-function timeLabel(value: string): string {
-  const date = new Date(value);
-  return Number.isNaN(date.valueOf()) ? value : date.toLocaleString();
-}
+import { PlayTabs } from "./PlayTabs";
+import { HandRow, loadRecentHands } from "./RecentHands";
 
 function HistoryHeader({ detail = false }: { detail?: boolean }) {
   return (
-    <div className="switcher">
-      <div className="left">
-        <div style={{ display: "flex", flexDirection: "column" }}>
-          <span
-            style={{
-              fontFamily: "var(--font-heading)", fontWeight: 600, fontSize: 24,
-              lineHeight: 1.05, letterSpacing: ".02em", textTransform: "uppercase",
-            }}
-          >
-            {detail ? "Saved hand review" : "Recent solver hands"}
-          </span>
-        </div>
-      </div>
-      <div className="right">
-        <Link className="btn btn-secondary btn-caps" href="/play">Back to play</Link>
-      </div>
-    </div>
+    <>
+      <PlayTabs active="history" />
+      {detail && (
+        <p style={{ margin: "0 0 var(--space-4)" }}>
+          <Link href="/play/history">‹ All hands</Link>
+        </p>
+      )}
+    </>
   );
 }
 
@@ -57,31 +36,19 @@ function LoadFailure({ message, retry }: { message: string; retry: () => void })
 }
 
 export function RecentPlayHistory() {
-  const [state, setState] = useState<RecentState | null>(null);
+  const [state, setState] = useState<PlayHandSummary[] | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [reloadKey, setReloadKey] = useState(0);
 
   useEffect(() => {
     let cancelled = false;
-    void listPlaySessions(20)
-      .then(async (sessions) => {
-        const groups = await Promise.all(sessions.map((session) => listPlayHands(session.id, 50)));
-        if (cancelled) return;
-        const hands = groups.flat().sort((a, b) =>
-          new Date(b.started_at).valueOf() - new Date(a.started_at).valueOf()
-        );
-        setState({ sessions, hands });
-      })
+    void loadRecentHands(20, 50)
+      .then((hands) => { if (!cancelled) setState(hands); })
       .catch((reason: unknown) => {
         if (!cancelled) setError(reason instanceof Error ? reason.message : String(reason));
       });
     return () => { cancelled = true; };
   }, [reloadKey]);
-
-  const sessionById = useMemo(
-    () => new Map(state?.sessions.map((session) => [session.id, session]) ?? []),
-    [state]
-  );
 
   return (
     <main className="page">
@@ -97,47 +64,15 @@ export function RecentPlayHistory() {
         />
       ) : !state ? (
         <div className="blueprint" style={{ padding: "var(--space-6)" }}>Loading saved hands…</div>
-      ) : state.hands.length === 0 ? (
+      ) : state.length === 0 ? (
         <div className="blueprint" style={{ padding: "var(--space-6)" }}>
           <h2 style={{ fontSize: 27 }}>No saved hands yet</h2>
           <p className="text-dim">Play a hand and each decision will appear here after the server grades it.</p>
           <Link className="btn btn-primary blueprint btn-caps" href="/play">Deal a hand</Link>
         </div>
       ) : (
-        <div style={{ display: "grid", gap: "var(--space-4)" }}>
-          {state.hands.map((hand) => {
-            const session = sessionById.get(hand.session_id);
-            return (
-              <Link
-                key={hand.id}
-                href={`/play/history/${encodeURIComponent(hand.id)}`}
-                className="blueprint"
-                style={{
-                  padding: "var(--space-4)", color: "var(--color-text)",
-                  display: "grid", gridTemplateColumns: "minmax(180px, 1fr) auto",
-                  alignItems: "center", gap: "var(--space-4)",
-                }}
-              >
-                <div>
-                  <div style={{ display: "flex", gap: "var(--space-2)", flexWrap: "wrap" }}>
-                    <span className="label accent">{statusCopy(hand.status)}</span>
-                    <span className="label">{hand.hero_position} vs {hand.opponent_positions.join(" / ")}</span>
-                  </div>
-                  <div style={{ fontFamily: "var(--font-heading)", fontWeight: 600, fontSize: 24 }}>
-                    {displayCards(hand.hero_cards)} · {displayCards([
-                      ...hand.initial_board_cards,
-                      ...hand.runout_cards,
-                    ])}
-                  </div>
-                  <div className="text-dim" style={{ fontSize: 12.5 }}>
-                    {timeLabel(hand.started_at)} · {session?.config.solution_version ?? hand.solve_pack_id}
-                    {session ? ` · ${statusCopy(session.status).toLowerCase()} session` : ""}
-                  </div>
-                </div>
-                <span className="btn btn-secondary btn-caps">Review</span>
-              </Link>
-            );
-          })}
+        <div style={{ display: "grid", gap: "var(--space-3)" }}>
+          {state.map((hand) => <HandRow key={hand.id} hand={hand} />)}
         </div>
       )}
     </main>

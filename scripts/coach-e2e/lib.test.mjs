@@ -236,13 +236,6 @@ test("sanitize: words shorter than 3 characters are ignored (they would match ev
 
 // --- recheck --------------------------------------------------------------
 
-test("COACH_RECHECK_MS mirrors lib/play/coachLive.ts", () => {
-  const src = readFileSync(join(ROOT, "lib/play/coachLive.ts"), "utf8");
-  const m = src.match(/export const COACH_RECHECK_MS = ([0-9_]+);/);
-  assert.ok(m, "COACH_RECHECK_MS not found in coachLive.ts");
-  assert.equal(COACH_RECHECK_MS, Number(m[1].replace(/_/g, "")));
-});
-
 test("expectRecheck: true only at or after 30 s", () => {
   assert.equal(expectRecheck(1_000, 1_000 + 29_999), false);
   assert.equal(expectRecheck(1_000, 1_000 + 30_000), true);

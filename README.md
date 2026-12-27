@@ -130,14 +130,21 @@ How the pieces divide the work:
   source of truth for endpoints. There is deliberately no hand-maintained
   route list.
 
-### The coach (M12A)
+### Why a decision was good or bad
 
-The API can ask a small language model to explain a `/play` decision. Two
-surfaces are merged: explanations in hand review
-([#59](https://github.com/crey16/PotLuck/issues/59)), and a live coach note
-during a hand ([#60](https://github.com/crey16/PotLuck/issues/60)). The live
-note sits behind a toggle that is remembered in a cookie and is **off by
-default** ([`lib/play/coachLive.ts`](lib/play/coachLive.ts)). Across both:
+Every solver-graded `/play` decision is explained in plain words, during the hand, after
+it and in hand history. The text is written by code
+([`lib/play/reason.ts`](lib/play/reason.ts)), not by a model: it compares the
+price of a call with how often the hand wins, names the hand from the
+evaluator, and says so when the solver disagrees with the simple reason.
+
+### The model-written coach (retired from the UI)
+
+Before 2026-12-27 a small language model wrote these notes. They restated the
+verdict, so the screens no longer use them. The API is still in the repo, with
+no caller. The model was also tested as a way to simplify the new explanations
+and [was not reliable enough](scripts/coach-eval/results/2026-12-27-simplify-reasons.md).
+How it worked:
 
 - **Calls are server-side only.** FastAPI calls a separately developed local
   inference engine ([`api/coach/engine.py`](api/coach/engine.py)). The browser
@@ -307,7 +314,7 @@ targets and refuses a production host before it makes any network call.
 and `npm run localdb:down` stops the stack. Details are in
 [`scripts/localdb/README.md`](scripts/localdb/README.md).
 
-**The coach, optionally.** Start the owner's inference engine from its own
+**The retired coach API, optionally.** Start the owner's inference engine from its own
 checkout, then export the two variables for one `dev:local` run. They never
 go in `.env.localdev`: `dev.sh` refuses to start if they are there.
 

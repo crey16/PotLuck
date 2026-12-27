@@ -24,7 +24,7 @@ test("history EV formatting never invents an unknown preflop EV", () => {
 });
 
 test("history distinguishes interrupted and abandoned hands from complete ones", () => {
-  assert.equal(statusCopy("incomplete"), "Incomplete");
+  assert.equal(statusCopy("incomplete"), "Unfinished");
   assert.equal(statusCopy("abandoned"), "Abandoned");
   assert.equal(statusCopy("completed"), "Complete");
 });

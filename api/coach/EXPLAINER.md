@@ -10,6 +10,14 @@ logic. **PotLuck's coach code (everything under `api/coach/`,
 by AI coding agents** under the owner's direction, like the rest of this
 repo. The module docstrings are the reference; this file explains the ideas.
 
+> **Status (2026-12-27): no screen uses this any more.** The notes restated the
+> verdict, because the model was given costs but no reasons. Explanations now come
+> from code, in [`lib/play/reason.ts`](../../lib/play/reason.ts), and need no
+> engine. The routes below still work but have no caller, so the "What the player
+> sees" section and `scripts/coach-e2e/` describe the retired screens. The model
+> was also tested as a simplifier of the new reasons and
+> [did not pass](../../scripts/coach-eval/results/2026-12-27-simplify-reasons.md).
+
 > **Status (2026-12-25): phase 1 complete, local only.** Both surfaces (hand
 > review and the live note) are merged and work against the engine on a
 > development machine. **Production shows no coach**: it has no `ENGINE_URL`,

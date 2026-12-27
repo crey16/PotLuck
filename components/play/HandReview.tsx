@@ -1,10 +1,7 @@
 "use client";
 
-// Client-only: it hands the page's coach client (#59) to HandSummary. Its one
-// caller, PlayHistoryShell, was already a client component.
 import { HandSummary } from "./HandSummary";
 import { buildReviewFromHistory } from "@/lib/play/review";
-import { coachClient } from "@/lib/play/coach";
 import type { PlayHandReview } from "@/lib/play/api";
 import {
   HISTORICAL_PLAY_SOLVE_PACK_IDS, PLAY_SOLVE_PACK_ID,
@@ -78,19 +75,34 @@ export function HandReview({
             ...review.runout_cards,
           ])}
         </h1>
-        <p className="text-dim" style={{ margin: 0 }}>
-          {review.spot} · {review.stack_depth_bb}bb · hand {review.hand_index + 1}
-        </p>
+        {!terminal && (
+          <p className="text-dim" style={{ margin: "var(--space-3) 0 0" }}>
+            You left this hand before the end. The decisions you made are saved below.
+          </p>
+        )}
+      </section>
 
-        <div className={`note ${terminal ? "" : "warnl"}`} style={{ marginTop: "var(--space-4)" }}>
-          <div className="note-title">
-            {terminal ? "Durable hand review" : `${statusCopy(review.status)} hand`}
-          </div>
-          {terminal
-            ? "This is the authoritative saved record. Frequencies, EVs, losses, and verdicts were derived by the server from the versioned solve data."
-            : "This hand did not reach a validated terminal path. Saved decisions remain available below, but the hand is not counted as completed."}
+      {/* The same review the live hand ends on, rebuilt from the saved rows. */}
+      {review.decisions.length > 0 && (
+        <HandSummary
+          model={buildReviewFromHistory(review)}
+          heroCards={review.hero_cards}
+          position={review.hero_position}
+        />
+      )}
+
+      {review.decisions.length === 0 ? (
+        <div className="blueprint" style={{ padding: "var(--space-6)" }}>
+          <h2 style={{ fontSize: 25 }}>No saved decisions</h2>
+          <p className="text-dim" style={{ margin: 0 }}>
+            The hand was interrupted before an action reached the server.
+          </p>
         </div>
+      ) : null}
 
+      {/* What makes a saved hand auditable: provenance and stored numbers. */}
+      <details className="blueprint pt-technical">
+        <summary>Technical details</summary>
         <div
           className="label"
           style={{ marginTop: "var(--space-4)", overflowWrap: "anywhere", lineHeight: 1.6 }}
@@ -106,7 +118,7 @@ export function HandReview({
                 disabled={completing || abandoning}
                 onClick={onComplete}
               >
-                {completing ? "Validating…" : "Validate completion"}
+                {completing ? "Checking…" : "Mark as finished"}
               </button>
             )}
             {onAbandon && (
@@ -115,39 +127,12 @@ export function HandReview({
                 disabled={abandoning || completing}
                 onClick={onAbandon}
               >
-                {abandoning ? "Marking abandoned…" : "Mark hand abandoned"}
+                {abandoning ? "Saving…" : "Mark as abandoned"}
               </button>
             )}
           </div>
         )}
-      </section>
-
-      {/*
-        The SAME review the live panel shows, rebuilt from the stored rows —
-        score, street tabs, decision navigation and the node table. Before
-        this, finishing a hand and reloading the identical hand gave two
-        different views that disagreed about how much they could tell you.
-
-        The audited per-decision list below is kept rather than replaced: it
-        carries the provenance the summary deliberately omits (solve node ids,
-        grading status and version, pack id), which is what makes a saved hand
-        auditable rather than merely readable.
-      */}
-      {review.decisions.length > 0 && (
-        // `coach` (#59): only the saved review can explain a decision — it is
-        // the only model whose decisions carry a server id.
-        <HandSummary model={buildReviewFromHistory(review)} coach={coachClient} />
-      )}
-
-      {review.decisions.length === 0 ? (
-        <div className="blueprint" style={{ padding: "var(--space-6)" }}>
-          <h2 style={{ fontSize: 25 }}>No saved decisions</h2>
-          <p className="text-dim" style={{ margin: 0 }}>
-            The hand was interrupted before an action reached the server.
-          </p>
-        </div>
-      ) : (
-        review.decisions.map((decision) => (
+        {review.decisions.map((decision) => (
           <section key={decision.id} className="blueprint" style={{ padding: "var(--space-6)" }}>
             <div style={{ display: "flex", gap: "var(--space-3)", flexWrap: "wrap", alignItems: "center" }}>
               <span className="label accent">
@@ -239,8 +224,8 @@ export function HandReview({
               Node {decision.solve_node_id} · {decision.grading_status.replaceAll("_", " ")} · version {decision.grading_version ?? "unversioned"}
             </div>
           </section>
-        ))
-      )}
+        ))}
+      </details>
     </div>
   );
 }
