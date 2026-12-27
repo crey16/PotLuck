@@ -315,42 +315,9 @@ export function loadEvTable(dir: string, weights: FlopWeights): EvTable {
       const out = new Map<string, number>();
 
       if (strata) {
-        const groups = new Map<string, number[]>();
-        perFlop.forEach((_, i) => {
-          const key = strata.get(flops[i]);
-          if (key === undefined) throw new Error(`${flops[i]} has no stratum`);
-          (groups.get(key) ?? groups.set(key, []).get(key)!).push(i);
-        });
-        // Stratum weight = the total flop weight it carries, which for a
-        // properly built set is its true share of flop space.
-        const weightOf = new Map<string, number>();
-        for (const [key, idx] of groups) {
-          weightOf.set(key, idx.reduce((sum, i) => sum + flopWeight[i], 0));
-        }
         for (const [k, mean] of full) {
-          // Pooled within-stratum variance, for the singleton strata.
-          let pooledSs = 0;
-          let pooledDf = 0;
-          const perStratum = new Map<string, { variance: number | null; n: number }>();
-          for (const [key, idx] of groups) {
-            const xs = idx.map((i) => perFlopClassMean[i].get(k) ?? mean);
-            if (xs.length < 2) {
-              perStratum.set(key, { variance: null, n: xs.length });
-              continue;
-            }
-            const m = xs.reduce((a, b) => a + b, 0) / xs.length;
-            const ss = xs.reduce((a, b) => a + (b - m) * (b - m), 0);
-            perStratum.set(key, { variance: ss / (xs.length - 1), n: xs.length });
-            pooledSs += ss;
-            pooledDf += xs.length - 1;
-          }
-          const pooled = pooledDf > 0 ? pooledSs / pooledDf : 0;
-          let variance = 0;
-          for (const [key, s] of perStratum) {
-            const w = weightOf.get(key)!;
-            variance += w * w * ((s.variance ?? pooled) / Math.max(1, s.n));
-          }
-          out.set(k, Math.sqrt(variance));
+          const xs = perFlopClassMean.map((m) => m.get(k) ?? mean);
+          out.set(k, stratifiedStandardError(xs, flops, flopWeight, strata));
         }
         return out;
       }
@@ -383,4 +350,53 @@ export function loadEvTable(dir: string, weights: FlopWeights): EvTable {
       return new Map([...byClass].map(([k, v]) => [k, v.hi - v.lo]));
     },
   };
+}
+
+/**
+ * The stratified-sampling standard error of a flop-weighted mean, given one
+ * value per flop: `Var = sum_s W_s^2 * s_s^2 / n_s`, where `W_s` is the
+ * stratum's share of flop space (the total flop weight it carries), `s_s^2`
+ * the variance of the per-flop values within it and `n_s` how many flops were
+ * sampled from it.
+ *
+ * A stratum with one flop has no within-stratum variance to estimate, so its
+ * variance is POOLED from the others rather than counted as zero. Counting it
+ * as zero would report a tiny error for a set that sampled a whole texture
+ * once — the most confident number would come from the thinnest evidence.
+ *
+ * Extracted from `classStandardError` (M10E, #9) so the blind-battle pack's
+ * per-action EVs use the same estimator as every class mean, not a copy.
+ */
+export function stratifiedStandardError(
+  values: readonly number[],
+  flops: readonly string[],
+  flopWeights: readonly number[],
+  strata: ReadonlyMap<string, string>,
+): number {
+  const groups = new Map<string, number[]>();
+  flops.forEach((f, i) => {
+    const key = strata.get(f);
+    if (key === undefined) throw new Error(`${f} has no stratum`);
+    (groups.get(key) ?? groups.set(key, []).get(key)!).push(i);
+  });
+  let pooledSs = 0;
+  let pooledDf = 0;
+  const perStratum: { w: number; variance: number | null; n: number }[] = [];
+  for (const idx of groups.values()) {
+    const w = idx.reduce((sum, i) => sum + flopWeights[i], 0);
+    const xs = idx.map((i) => values[i]);
+    if (xs.length < 2) {
+      perStratum.push({ w, variance: null, n: xs.length });
+      continue;
+    }
+    const m = xs.reduce((a, b) => a + b, 0) / xs.length;
+    const ss = xs.reduce((a, b) => a + (b - m) * (b - m), 0);
+    perStratum.push({ w, variance: ss / (xs.length - 1), n: xs.length });
+    pooledSs += ss;
+    pooledDf += xs.length - 1;
+  }
+  const pooled = pooledDf > 0 ? pooledSs / pooledDf : 0;
+  let variance = 0;
+  for (const s of perStratum) variance += s.w * s.w * ((s.variance ?? pooled) / Math.max(1, s.n));
+  return Math.sqrt(variance);
 }
