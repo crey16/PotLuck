@@ -2204,3 +2204,30 @@ body:has(.auth-mesh) .ambient-wash i:nth-child(6) { background: var(--wash-d); }
 }
 .pwa-bar span { flex: 1 1 200px; }
 .offline-page { padding-top: var(--space-8); }
+
+/* — why a decision was good or bad — */
+.pt-reason { margin-top: var(--space-3); max-width: 68ch; line-height: 1.55; }
+.pt-reason p { margin: 0 0 var(--space-2); }
+.pt-reason-headline { font-weight: 600; }
+.pt-reason-headline .label { display: block; }
+.pt-reason-terms { margin: 0; font-size: 13px; color: var(--ink-dim); }
+.pt-reason-terms dt, .pt-reason-terms dd { display: inline; margin: 0; }
+.pt-reason-terms dt { font-weight: 600; }
+.fb .body .pt-reason { margin: 0 0 var(--space-4); }
+
+/* — /play: new hand | history, and the latest hands — */
+.pt-tabs { display: grid; grid-template-columns: 1fr 1fr; gap: var(--space-2); margin-bottom: var(--space-4); }
+.pt-tabs .pt-choice { text-align: center; text-decoration: none; min-height: 44px; display: grid; place-items: center; }
+.pt-recent { margin-bottom: var(--space-6); }
+.pt-recent h2 { margin: 0 0 var(--space-2); }
+.pt-recent > div { display: grid; gap: var(--space-2); }
+@media (min-width: 900px) { .pt-recent > div { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
+.pt-handrow {
+  display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px var(--space-4);
+  justify-content: space-between; padding: var(--space-3) var(--space-4);
+  color: var(--color-text); text-decoration: none;
+}
+.pt-handrow-cards { font-family: var(--font-heading); font-weight: 600; font-size: 19px; }
+.pt-handrow-result { font-size: 13px; }
+.pt-technical { padding: var(--space-4); }
+.pt-technical > summary { cursor: pointer; min-height: 28px; }

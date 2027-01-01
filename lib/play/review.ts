@@ -83,6 +83,10 @@ export interface ReviewDecision {
   verdict: Verdict | "ungraded";
   /** Null when the grading source carries no EV — see the header. */
   evLossBb: number | null;
+  /** Hero's equity against the opponent's range here, 0..1. Postflop only. */
+  equity: number | null;
+  /** Standard error of the EV gap, in big blinds. Preflop only. */
+  toleranceBb: number | null;
   /**
    * Hero actions leading up to (and excluding) this decision, so the hand can
    * be replayed from here. Null for preflop, which restarts the whole hand
@@ -199,6 +203,8 @@ export function buildHandReview(input: BuildReviewInput): HandReviewModel {
       chosenLabel: chosenOption.label,
       verdict: preflopVerdict(decision, chosenKey),
       evLossBb: chosenOption.lossBb,
+      equity: null,
+      toleranceBb: decision.seBb,
       replayPrefix: null,
     });
   }
@@ -231,6 +237,8 @@ export function buildHandReview(input: BuildReviewInput): HandReviewModel {
       chosenLabel: actions[event.chosen].label,
       verdict: verdictFor(node.f[event.chosen], node.l[event.chosen]),
       evLossBb: node.l[event.chosen] * EV_STEP_BB,
+      equity: node.eq / 255,
+      toleranceBb: null,
       replayPrefix: chosen.slice(0, answered),
     });
     answered += 1;
@@ -299,6 +307,24 @@ export function streetOf(model: HandReviewModel, index: number): ReviewStreet | 
 export function stepDecision(model: HandReviewModel, index: number, delta: number): number {
   if (model.decisions.length === 0) return 0;
   return Math.min(model.decisions.length - 1, Math.max(0, index + delta));
+}
+
+/**
+ * Where a review opens: the costliest mistake, or the first decision when
+ * there was none. Graded on verdict first, because preflop's raw loss can sit
+ * inside the solve's margin of error and not be a mistake at all.
+ */
+export function openingDecision(model: HandReviewModel): number {
+  let worst = 0;
+  let worstLoss = 0;
+  for (const d of model.decisions) {
+    if (d.verdict !== "inaccuracy" && d.verdict !== "blunder") continue;
+    if ((d.evLossBb ?? 0) > worstLoss) {
+      worst = d.index;
+      worstLoss = d.evLossBb ?? 0;
+    }
+  }
+  return worst;
 }
 
 /** The first decision on a street, for when a tab is clicked. */
@@ -401,6 +427,8 @@ function historyDecision(d: PlayDecisionReview, index: number): ReviewDecision {
     chosenLabel: chosen?.label ?? d.chosen_action_code,
     verdict: d.verdict,
     evLossBb: d.ev_loss_bb,
+    equity: d.street === "preflop" ? null : contextNumber(d.action_context, "equity"),
+    toleranceBb: contextNumber(d.action_context, "ev_standard_error_bb"),
     replayPrefix: null,
     decisionId: d.id,
   };

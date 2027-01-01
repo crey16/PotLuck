@@ -12,12 +12,13 @@ import Link from "next/link";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { MoneyStrip } from "@/components/ui/MoneyStrip";
 import { OptionButton, type OptionButtonState } from "@/components/ui/OptionButton";
-import { WorkTable, WorkRow } from "@/components/ui/FeedbackPanel";
 import { ActionBar } from "./ActionBar";
-import { CoachNote } from "./CoachNote";
 import { HandSummary } from "./HandSummary";
 import { PokerTable } from "./PokerTable";
+import { PlayTabs } from "./PlayTabs";
 import { PracticeSetup } from "./PracticeSetup";
+import { ReasonNote } from "./ReasonNote";
+import { RecentHands } from "./RecentHands";
 import { VerdictFlash } from "./VerdictFlash";
 import { useHandDirector } from "./useHandDirector";
 import { beatsFor, streetBets } from "@/lib/play/beats";
@@ -43,12 +44,7 @@ import {
   preflopSignature, PREFLOP_REPEAT_WINDOW, SPOT,
 } from "@/lib/play/load";
 import { buildHandReview, type ReviewDecision } from "@/lib/play/review";
-import { createCoachClient, type CoachExplanation, type ExplainOutcome } from "@/lib/play/coach";
-import {
-  LIVE_CLIENT_TIMEOUT_MS, createLatestOnlyGate, liveNoteView, maybeRequestLiveNote,
-  readCoachLive, shouldRecheckCoach, toggleVisible, writeCoachLive,
-  type CoachLiveStatus, type LiveNote, type LiveTarget,
-} from "@/lib/play/coachLive";
+import { explainDecision } from "@/lib/play/reason";
 import {
   DEFAULT_CONFIG, STOPPING_POINT_LABEL, stoppingStreetIndex, type PracticeConfig,
 } from "@/lib/play/setup";
@@ -212,30 +208,6 @@ export function PlayShell({ seed }: PlayShellProps) {
   const [stats, setStats] = useState<SessionStats>(EMPTY_STATS);
   const [review, setReview] = useState<DecisionRecord[]>([]);
 
-  // #60 — live coach notes. A client of its own, separate from #59's review
-  // singleton: a 6 s ceiling sized for the live budget, and its own queue.
-  // The latest-only gate in front of it sends only the newest decision when
-  // play outruns the engine. All decisions about requesting and showing live
-  // in lib/play/coachLive.ts; this is glue.
-  const [coachLiveClient] = useState(() => createCoachClient({ timeoutMs: LIVE_CLIENT_TIMEOUT_MS }));
-  const [liveGate] = useState(() =>
-    createLatestOnlyGate<ExplainOutcome>((id) => coachLiveClient.explain(id, "live"))
-  );
-  const [coachStatus, setCoachStatus] = useState<CoachLiveStatus>("checking");
-  const [coachLiveOn, setCoachLiveOn] = useState(false);
-  const [liveNote, setLiveNote] = useState<LiveNote<CoachExplanation> | null>(null);
-  // Mirrors for the async save closure, so it reads current values without
-  // `persistDecision` re-creating on every toggle. Written only where the
-  // state is set (handlers and promise callbacks), never during render.
-  const coachStatusRef = useRef<CoachLiveStatus>("checking");
-  const coachLiveOnRef = useRef(false);
-  // When a live explain came back unavailable; null while the coach is fine.
-  const coachLostAtRef = useRef<number | null>(null);
-  const updateCoachStatus = useCallback((next: CoachLiveStatus) => {
-    coachStatusRef.current = next;
-    setCoachStatus(next);
-  }, []);
-
   const usedRef = useRef<Set<string>>(new Set());
   // M8.7C: a rolling window of recently dealt (seat, hand class) pairs. Only
   // consulted in preflop-only sessions — in a full-hand session the flop and
@@ -367,25 +339,6 @@ export function PlayShell({ seed }: PlayShellProps) {
       });
     return () => { cancelled = true; };
   }, [started, remoteSession, sessionAttempt, config.stoppingPoint]);
-
-  // #60 — is the coach up? Only for a signed-in (remote) player; setState
-  // happens in the promise callback, never in the effect body. The cookie is
-  // read here, in the browser: nothing server-rendered depends on it.
-  const remote = persistenceMode === "remote";
-  useEffect(() => {
-    if (!remote) return;
-    let cancelled = false;
-    void coachLiveClient.status().then((ok) => {
-      if (cancelled) return;
-      updateCoachStatus(ok ? "available" : "hidden");
-      const on = readCoachLive(document.cookie);
-      coachLiveOnRef.current = on;
-      setCoachLiveOn(on);
-    });
-    return () => { cancelled = true; };
-  }, [remote, coachLiveClient, updateCoachStatus]);
-  // Signed out or local-only: no coach, derived rather than set.
-  const effectiveCoachStatus: CoachLiveStatus = remote ? coachStatus : "hidden";
 
   // Link every dealt scripted instance to its durable hand row before the
   // player can act. The same client UUID is reused when the user retries.
@@ -590,11 +543,11 @@ export function PlayShell({ seed }: PlayShellProps) {
       startPot,
       stack,
       chosen,
-      ...(preflopDone && preflop && preflopChosen !== null
+      ...(preflop && preflopChosen !== null
         ? { preflop: { decision: preflop, chosenKey: preflopChosen } }
         : {}),
     });
-  }, [inst, hand, startPot, stack, chosen, preflopDone, preflop, preflopChosen]);
+  }, [inst, hand, startPot, stack, chosen, preflop, preflopChosen]);
 
   const currentRemoteReady = Boolean(
     hand && remoteHand && remoteHand.client_hand_id === hand.clientHandId
@@ -646,24 +599,6 @@ export function PlayShell({ seed }: PlayShellProps) {
     []
   );
 
-  // A live explain's answer. Runs from a promise callback, not an effect.
-  // Whether the note is still worth showing is decided at render time by
-  // `liveNoteView`, so a late answer for an older decision just never shows.
-  const onLiveResult = useCallback(
-    (t: LiveTarget, out: ExplainOutcome) => {
-      if (out.kind === "ok") {
-        const { text, source, ai, cached } = out;
-        setLiveNote({ clientDecisionId: t.clientDecisionId, explanation: { text, source, ai, cached } });
-      } else if (out.kind === "unavailable") {
-        // 503/401: the toggle and any note disappear; play is untouched.
-        coachLostAtRef.current = Date.now();
-        updateCoachStatus("hidden");
-      }
-      // not_found / failed: nothing for this decision. Live has no retry.
-    },
-    [updateCoachStatus]
-  );
-
   const persistDecision = useCallback(
     (local: DecisionRecord, nodePath: string, chosenActionCode: string) => {
       // Replays are never written: the server record of the original attempt
@@ -681,21 +616,6 @@ export function PlayShell({ seed }: PlayShellProps) {
           reconcileDecision(local, saved);
           retryDecisionRef.current = null;
           setPersistenceBusy(null);
-          // #60 — fire-and-forget: NOT awaited, and nothing gates on it, so
-          // the coach can never delay the next action. Replays never get
-          // here (returned early above), so `replaying` is false.
-          maybeRequestLiveNote(
-            liveGate,
-            {
-              enabled: coachLiveOnRef.current,
-              status: coachStatusRef.current,
-              decisionId: saved.id,
-              verdict: saved.verdict,
-              replaying: false,
-            },
-            { clientDecisionId: local.clientDecisionId, decisionId: saved.id },
-            onLiveResult
-          );
         } catch (reason) {
           setPersistenceBusy(null);
           setPersistenceError(reason instanceof Error ? reason.message : String(reason));
@@ -704,7 +624,7 @@ export function PlayShell({ seed }: PlayShellProps) {
       };
       void submit();
     },
-    [replaying, persistenceMode, remoteHand, reconcileDecision, liveGate, onLiveResult]
+    [replaying, persistenceMode, remoteHand, reconcileDecision]
   );
 
   const handlePreflop = useCallback(
@@ -852,32 +772,8 @@ export function PlayShell({ seed }: PlayShellProps) {
     // session total. The replay is kept out of the count by never reaching
     // here, not by a guard.
     setStats((s) => ({ ...s, hands: s.hands + 1 }));
-    // #60 — a new hand makes any waiting live request stale; skip the call.
-    liveGate.cancelPending();
-    // If the coach went away mid-session (a transient 503), look again now
-    // and then — the client reopens its latch when status says yes.
-    if (remote && shouldRecheckCoach(coachLostAtRef.current, Date.now())) {
-      coachLostAtRef.current = Date.now();
-      void coachLiveClient.status().then((ok) => {
-        if (!ok) return;
-        coachLostAtRef.current = null;
-        updateCoachStatus("available");
-      });
-    }
     dealNext(manifest, heroSeatWanted);
-  }, [
-    manifest, canDealNext, dealNext, heroSeatWanted,
-    liveGate, remote, coachLiveClient, updateCoachStatus,
-  ]);
-
-  const handleToggleCoachLive = useCallback(() => {
-    const next = !coachLiveOnRef.current;
-    coachLiveOnRef.current = next;
-    setCoachLiveOn(next);
-    writeCoachLive(next);
-    // Off drops anything waiting; the visible note hides via liveNoteView.
-    if (!next) liveGate.cancelPending();
-  }, [liveGate]);
+  }, [manifest, canDealNext, dealNext, heroSeatWanted]);
 
   /**
    * Start a replay of the current hand from `prefix` — the hero actions to
@@ -1050,6 +946,8 @@ export function PlayShell({ seed }: PlayShellProps) {
   if (!started) {
     return (
       <main className="page">
+        <PlayTabs active="new" />
+        <RecentHands />
         <PracticeSetup
           config={config}
           onChange={setConfig}
@@ -1069,6 +967,9 @@ export function PlayShell({ seed }: PlayShellProps) {
   }
 
   const decisionsThisHand = review.length;
+  const lastDecision = reviewModel?.decisions[reviewModel.decisions.length - 1];
+  const heroCardNames = [inst.hand.slice(0, 2), inst.hand.slice(2)];
+  const reasonContext = { heroCards: heroCardNames, position: inst.hero === 1 ? "BTN" : "BB" };
   const accuracy =
     stats.decisions > 0 ? Math.round((stats.right / stats.decisions) * 100) : null;
 
@@ -1134,20 +1035,16 @@ export function PlayShell({ seed }: PlayShellProps) {
         <div className="right">
           <span className="tag tag-neutral">100bb · simplified tree</span>
           <span className="tag tag-outline">{heroSeat}</span>
-          {/* #60 — a button, NOT a checkbox: the keyboard handler ignores
-              INPUT targets, so a focused checkbox would swallow 1–4/F/C/N. */}
-          {toggleVisible(effectiveCoachStatus) && (
-            <button
-              type="button"
-              className="btn btn-secondary btn-caps"
-              aria-pressed={coachLiveOn}
-              title="Short AI-written notes after each graded decision"
-              style={{ minHeight: 44 }}
-              onClick={handleToggleCoachLive}
-            >
-              Coach notes: {coachLiveOn ? "On" : "Off"}
-            </button>
-          )}
+          {/* Mid-hand it opens a new tab: leaving would strand the hand. */}
+          <Link
+            className="btn btn-secondary btn-caps"
+            href="/play/history"
+            {...(!handFinished && review.length > 0
+              ? { target: "_blank", rel: "noopener", title: "Opens in a new tab so you can finish this hand" }
+              : {})}
+          >
+            Hand history
+          </Link>
           {/* Back to setup between hands, never mid-hand: leaving a dealt
               hand would strand its incomplete server record. */}
           <button
@@ -1298,6 +1195,9 @@ export function PlayShell({ seed }: PlayShellProps) {
                       </span>
                     </div>
                     <div className="body">
+                      {lastDecision?.street === "preflop" && (
+                        <ReasonNote reason={explainDecision(lastDecision, reasonContext)} hideHeadline />
+                      )}
                       <div className="actions">
                         {/* Preflop-only deals no flop, so there is nothing to
                             continue TO — the decision was the hand. Offering
@@ -1349,18 +1249,16 @@ export function PlayShell({ seed }: PlayShellProps) {
               </>
             )}
 
-            {/* #60 — the live note: one slot below every control, so it only
-                grows the page downwards. Always mounted (its live region must
-                exist before text arrives); empty draws nothing visible. */}
-            <CoachNote
-              explanation={liveNoteView({
-                enabled: coachLiveOn,
-                status: effectiveCoachStatus,
-                replaying,
-                latestClientDecisionId: review[review.length - 1]?.clientDecisionId,
-                note: liveNote,
-              })}
-            />
+            {/* Why the last action was good or bad. Below the controls, so its
+                arrival never moves a button; the hand does not wait for it. */}
+            <div aria-live="polite">
+              {preflopDone && !handFinished && lastDecision && lastDecision.street !== "preflop" && (
+                <ReasonNote
+                  reason={explainDecision(lastDecision, reasonContext)}
+                  context={`Your last move · ${lastDecision.street}`}
+                />
+              )}
+            </div>
 
             {/* — hand over — */}
             {over && outcome && (() => {
@@ -1385,6 +1283,7 @@ export function PlayShell({ seed }: PlayShellProps) {
               return (
               <>
                 <div className={`fb${tone}`}>
+                  {/* The review below lists each decision; no table here. */}
                   <div className="bar">
                     <span className="word">{word}</span>
                     <span className="xp">
@@ -1394,21 +1293,6 @@ export function PlayShell({ seed }: PlayShellProps) {
                       {outcome.text} · {signedBb(outcome.net)}
                     </span>
                   </div>
-                  <div className="body">
-                    <WorkTable>
-                      {review.map((r) => (
-                        <WorkRow
-                          key={r.clientDecisionId}
-                          label={`${r.street} — ${r.label}`}
-                          value={`${VERDICT_WORD[r.verdict]}${
-                            r.lossDollars === null
-                              ? " · EV unknown"
-                              : r.lossDollars > 0 ? ` · −${bb(r.lossDollars)}` : ""
-                          }`}
-                        />
-                      ))}
-                    </WorkTable>
-                  </div>
                 </div>
 
                 {/* M10C/M10D: score, street tabs, decision navigation, node
@@ -1416,6 +1300,8 @@ export function PlayShell({ seed }: PlayShellProps) {
                 {reviewModel && (
                   <HandSummary
                     model={reviewModel}
+                    heroCards={heroCardNames}
+                    position={reasonContext.position}
                     onRepeatHand={handleRepeatHand}
                     onPlayFrom={handlePlayFrom}
                     busy={Boolean(persistenceBusy)}
@@ -1443,6 +1329,8 @@ export function PlayShell({ seed }: PlayShellProps) {
                 {reviewModel && (
                   <HandSummary
                     model={reviewModel}
+                    heroCards={heroCardNames}
+                    position={reasonContext.position}
                     onRepeatHand={handleRepeatHand}
                     onPlayFrom={handlePlayFrom}
                     busy={Boolean(persistenceBusy)}
@@ -1466,14 +1354,6 @@ export function PlayShell({ seed }: PlayShellProps) {
                   {persistenceBusy === "Finalizing hand" ? "Finalizing…" : "Next hand"}
                   <span className="keyhint">N</span>
                 </button>
-                {remoteHand?.status === "completed" && (
-                  <Link
-                    className="btn btn-secondary btn-caps"
-                    href={`/play/history/${encodeURIComponent(remoteHand.id)}`}
-                  >
-                    Open saved review
-                  </Link>
-                )}
                 <span className="hint">or Enter</span>
               </div>
             )}
@@ -1530,7 +1410,7 @@ export function PlayShell({ seed }: PlayShellProps) {
               }}
             >
               {persistenceMode === "remote"
-                ? (persistenceBusy ?? "Every choice is graded and stored by the authenticated API.")
+                ? (persistenceBusy ?? "Every decision is graded and saved to your hand history.")
                 : persistenceMode === "local"
                   ? "This hand works locally, but it will not be available after a reload."
                   : "Play is paused until durable history reconnects."}
@@ -1541,7 +1421,6 @@ export function PlayShell({ seed }: PlayShellProps) {
               </div>
             )}
             <div style={{ display: "flex", gap: "var(--space-2)", flexWrap: "wrap" }}>
-              <Link className="btn btn-secondary btn-caps" href="/play/history">Recent hands</Link>
               {persistenceError && persistenceMode !== "local" && (
                 <button className="btn btn-secondary btn-caps" onClick={retryPersistence}>Retry save</button>
               )}

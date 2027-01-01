@@ -1,5 +1,8 @@
 # Coach end-to-end run (#62)
 
+> **Retired 2026-12-27.** The screens this run drives were replaced by code-written
+> explanations (`lib/play/reason.ts`). Kept as the record of the 2026-12-25 run.
+
 One script that drives the **real** inference engine, `npm run dev:local` and
 a real browser (installed Google Chrome, through `playwright-core`) through
 the coach with the engine up, stopped, restarted and unconfigured. It checks
