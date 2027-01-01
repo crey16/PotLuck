@@ -320,6 +320,30 @@ export function dampPlan(prev: Plan, next: Plan, k: number): Plan {
   return out;
 }
 
+/**
+ * The plan the next pass is solved with, from every pass's response so far
+ * (`responses[0]` is pass 1's). Response k >= 2 has weight k - 1; pass 1's is
+ * dropped as soon as there is another, because it answers EVs solved at 100%
+ * vs 100%, which is nobody's range. Equal weights (`dampPlan`, passes 2-4)
+ * left that response a third of pass 4's plan.
+ *
+ * Linear averaging is still a convex combination of plans, so the result is a
+ * plan. The stopping rule (`CONVERGENCE`) does not change with the weights.
+ */
+export function averageResponses(responses: readonly Plan[]): Plan {
+  if (responses.length === 0) throw new Error("no responses to average");
+  if (responses.length === 1) return dampPlan(responses[0], responses[0], 1);
+  const used = responses.slice(1);
+  const total = (used.length * (used.length + 1)) / 2;
+  const out = emptyPlan();
+  used.forEach((r, i) => {
+    for (const key of PLAN_KEYS) {
+      for (let c = 0; c < N_CLASSES; c++) out[key][c] += (r[key][c] * (i + 1)) / total;
+    }
+  });
+  return out;
+}
+
 /** The (unfloored) range each player brings to each subgame. */
 export function subgameRanges(plan: Plan): {
   srp: { oop: Float64Array; ip: Float64Array };

@@ -19,6 +19,8 @@ import {
   bvbTree,
   bvbValuer,
   classEv,
+  PLAN_KEYS,
+  averageResponses,
   dampPlan,
   isConverged,
   loadEquity,
@@ -232,6 +234,30 @@ test("damping averages realization plans, so the result is still a plan", () => 
   // k=3: prev carries two parts, the new response one.
   const t = dampPlan(a, b, 3);
   assert.ok(Math.abs(t.bbCall[5] - (2 * a.bbCall[5] + b.bbCall[5]) / 3) < 1e-12);
+});
+
+test("responses are averaged with linear weights and without pass 1", () => {
+  const { tree, s } = lumpyStrategy();
+  const a = planFromStrategy(tree, s);
+  const scaled = (x: number) => {
+    const p = dampPlan(a, a, 1);
+    for (const key of PLAN_KEYS) p[key] = a[key].map((v) => v * x);
+    return p;
+  };
+  const [r1, r2, r3, r4] = [1, 0.8, 0.4, 0.2].map(scaled);
+  const at = (p: typeof a) => p.sbOpen[5] / a.sbOpen[5];
+  const near = (x: number, y: number) => assert.ok(Math.abs(x - y) < 1e-12, `${x} vs ${y}`);
+  assert.ok(a.sbOpen[5] > 0);
+  near(at(averageResponses([r1])), 1); // pass 2 has nothing else to solve with
+  near(at(averageResponses([r1, r2])), 0.8); // pass 1 is dropped
+  near(at(averageResponses([r1, r2, r3])), (0.8 + 2 * 0.4) / 3);
+  const four = averageResponses([r1, r2, r3, r4]);
+  near(at(four), (0.8 + 2 * 0.4 + 3 * 0.2) / 6);
+  for (let c = 0; c < N_CLASSES; c++) {
+    assert.ok(four.sbCall3[c] + four.sbJam[c] <= four.sbOpen[c] + 1e-12, "still a plan");
+    assert.ok(four.bbCall[c] + four.bb3bet[c] <= 1 + 1e-12, "still a plan");
+  }
+  assert.throws(() => averageResponses([]), /no responses/);
 });
 
 test("plan change is the combo-weighted share of hands that moved", () => {

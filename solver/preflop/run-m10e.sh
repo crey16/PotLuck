@@ -42,6 +42,15 @@ wait_for_engine() {
   done
 }
 
+# POWER. A pass is ~2h at full load: on battery it would drain the laptop, and
+# closing the lid sleeps the Mac even under caffeinate.
+wait_for_power() {
+  until pmset -g batt | grep -q "'AC Power'"; do
+    echo "run-m10e: on battery, waiting for AC power $(date -u +%FT%TZ)"
+    sleep 60
+  done
+}
+
 k=1
 while true; do
   echo "=== run-m10e: step pass $k === $(date -u +%FT%TZ)"
@@ -61,6 +70,7 @@ while true; do
     exit 3
   fi
   wait_for_engine
+  wait_for_power
   echo "=== run-m10e: solving pass $next === $(date -u +%FT%TZ)"
   ./run-subgames.sh "$OUT/pass-$next/subgames" "$OUT/pass-$next/ev" flops.txt
   k=$next
