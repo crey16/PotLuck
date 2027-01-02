@@ -9,7 +9,7 @@
 # there, then `m10e.ts step` measures convergence and either stops (exit 10)
 # or prepares the next pass (exit 0).
 #
-# BUDGET. MAX_PASS=4 means at most three re-solve passes (2, 3, 4): ~2h each
+# BUDGET. MAX_PASS=4 (the original budget; passes 5-6 ran with 6) means at most three re-solve passes (2, 3, 4): ~2h each
 # on this machine (p50 ~200s/flop, p150 ~75s/flop, 25 flops), inside the 3-6h
 # the owner approved. If pass MAX_PASS is not converged the script stops and
 # says so; it never runs past the budget.

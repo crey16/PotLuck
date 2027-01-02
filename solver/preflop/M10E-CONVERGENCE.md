@@ -1,7 +1,10 @@
 # M10E blind-battle loop: convergence and accuracy report
 
-Issue #9. **Outcome: NOT CONVERGED within the approved budget, so no pack
-candidate was emitted.** `solver/pack/bvb-sb-bb/` deliberately does not exist.
+Issue #9. **Outcome: NOT CONVERGED after 6 passes, so no pack candidate was
+emitted, and the work is shelved (owner decision, 2027-01-02).** Passes 5 and
+6 used a better average and came close; see "Passes 5-6" below. The sections
+after it describe passes 2-4 as they were reported at the time.
+`solver/pack/bvb-sb-bb/` deliberately does not exist.
 This report gives the measurements per pass, the standard errors, the
 reasons, and what it would take to finish.
 
@@ -24,7 +27,44 @@ From `bvb.ts` `CONVERGENCE`, pinned in `bvb.test.ts`. A pass K converges iff
 
 Budget: at most passes 2-4 (`MAX_PASS=4`).
 
-## Results per pass
+## Passes 5-6: linear averaging (2027-01-02)
+
+**The change.** Passes 2-4 averaged every response equally, which left pass
+1's response (to 100% vs 100% EVs) a third of pass 4's plan. From pass 5 the
+plan is rebuilt from the stored responses with weights 0, 1, 2, 3, ...: pass
+1's is dropped and later ones count more (`averageResponses` in `bvb.ts`).
+The stopping rule was not changed. The owner approved two passes with a hard
+stop, and to shelve it on a miss.
+
+| | pass 4 | pass 5 | pass 6 | bar |
+|---|---|---|---|---|
+| Solved-plan NashConv (bb) ± jackknife SE | 0.141 ± 0.011 | 0.066 ± 0.011 | **0.053 ± 0.014** ✗ | < 0.05 |
+| p50 stability ratio (×SE) | 0.036 | 0.229 | **0.155** ✗ | < 0.1 |
+| p150 stability ratio (×SE) | 0.265 | 0.267 | **0.185** ✗ | < 0.1 |
+| Conservation gap, SB+BB value (bb) | 0.144 | 0.140 | 0.103 | → 0 |
+| Max plan change vs response (% of hands) | 31.5 | 29.4 | 33.3 | supporting |
+| Solve time | 2.33h | 2.04h | 2.05h | |
+
+**What it says.**
+- NashConv more than halved in one pass. Pass 6 misses by 0.003bb, which is
+  well inside its own error, so it is a near miss and not a clear failure on
+  that test. It is still a miss.
+- Both stability tests clearly fail. p50, which had settled under equal
+  weights, moved again: partly the one-off jump to the new plan at pass 5,
+  partly because linear weights damp less.
+- The responses themselves are not settling (about a third of hands still
+  change between the plan and its response), so only averaging shrinks the
+  movement.
+- **The no-compute estimate was optimistic.** Pricing the pass-5 plan on
+  pass-4 EVs predicted 0.026bb; the real solve gave 0.066bb. Use that
+  estimate to rank averaging schemes, not to predict a result.
+
+**If this is ever resumed.** Pass 7's plan and ranges are prepared in
+`solver/out-m10e/pass-7/`; raise `MAX_PASS` on the command at the end of this
+file (about 2h a pass, wall power needed). How many passes it would take is
+not known. More flops would shrink the larger error, the 3-bet pot's class SE.
+
+## Results per pass (passes 2-4)
 
 Pass 1 is the existing M8.7F solve (`solver/ev-strat/`, 100% vs 100% ranges).
 Each later pass re-solves both subgames on the same 25 stratified flops with
@@ -126,12 +166,11 @@ changed no number.
   weight so that it keeps an EV. That slightly distorts the solved ranges.
 - **The NashConv SE is a jackknife, not stratified;** see above.
 
-## How to continue (owner decision)
+## How to continue
 
-Pass 5's plan and range files are already prepared in `solver/out-m10e/pass-5/`.
-Resuming only re-solves what is missing:
+Shelved. To resume, pass 7 is prepared; only missing flops are solved:
 
-    MAX_PASS=12 nohup caffeinate -i ./solver/preflop/run-m10e.sh >> solver/out-m10e/run.log 2>&1 & disown
+    MAX_PASS=8 nohup caffeinate -i ./solver/preflop/run-m10e.sh >> solver/out-m10e/run.log 2>&1 & disown
 
 The stopping rule is unchanged. If it fires, build the candidate with
 `npx tsx solver/preflop/bvbPack.ts --pass K`. The builder refuses any pass
