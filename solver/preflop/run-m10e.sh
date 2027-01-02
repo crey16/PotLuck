@@ -9,7 +9,7 @@
 # there, then `m10e.ts step` measures convergence and either stops (exit 10)
 # or prepares the next pass (exit 0).
 #
-# BUDGET. MAX_PASS=4 means at most three re-solve passes (2, 3, 4): ~2h each
+# BUDGET. MAX_PASS=4 (the original budget; passes 5-6 ran with 6) means at most three re-solve passes (2, 3, 4): ~2h each
 # on this machine (p50 ~200s/flop, p150 ~75s/flop, 25 flops), inside the 3-6h
 # the owner approved. If pass MAX_PASS is not converged the script stops and
 # says so; it never runs past the budget.
@@ -42,6 +42,15 @@ wait_for_engine() {
   done
 }
 
+# POWER. A pass is ~2h at full load: on battery it would drain the laptop, and
+# closing the lid sleeps the Mac even under caffeinate.
+wait_for_power() {
+  until pmset -g batt | grep -q "'AC Power'"; do
+    echo "run-m10e: on battery, waiting for AC power $(date -u +%FT%TZ)"
+    sleep 60
+  done
+}
+
 k=1
 while true; do
   echo "=== run-m10e: step pass $k === $(date -u +%FT%TZ)"
@@ -61,6 +70,7 @@ while true; do
     exit 3
   fi
   wait_for_engine
+  wait_for_power
   echo "=== run-m10e: solving pass $next === $(date -u +%FT%TZ)"
   ./run-subgames.sh "$OUT/pass-$next/subgames" "$OUT/pass-$next/ev" flops.txt
   k=$next

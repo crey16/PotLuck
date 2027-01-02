@@ -4,9 +4,18 @@ Issue #9. This explains what was built, why it was built this way, what else
 was considered, and what the numbers can and cannot be trusted for. The
 numbers themselves are in `M10E-CONVERGENCE.md` (same folder).
 
-**Headline: the loop did not converge within the approved compute, so no
-pack candidate was produced.** Everything needed to finish exists and is
-tested. What remains is compute and an owner decision (see the end).
+**Headline: the loop did not converge, so no pack candidate was produced, and
+the work is shelved (2027-01-02).** Nothing on the site depends on it.
+
+**What happened last.** The first four passes averaged every answer equally,
+including the first one, which assumed both players hold every possible hand.
+Two more passes gave later answers more weight and dropped the first. That cut
+what a perfect opponent could gain from 0.141bb to 0.053bb per hand, just over
+the 0.05bb bar. But the hand values were still moving between passes in both
+pots, at 1.5 to 2 times the allowed amount. The alternatives were to loosen the
+bar after seeing the result, which would make it meaningless, or to keep buying
+passes without knowing how many it needs. Sections below describe the first
+four passes unless they say otherwise.
 
 Who built what: the postflop solving engine is
 [b-inary/postflop-solver](https://github.com/b-inary/postflop-solver)
@@ -187,14 +196,8 @@ is deterministic and was checked to reproduce byte-for-byte, so no number
 changed. Pass 4 then ran longer than estimated, so total solving was 6.17
 hours, slightly over the approved 3-6.
 
-## What the owner can decide next
+## Status
 
-- **Finish it:** resume the loop (one command, in `M10E-CONVERGENCE.md`)
-  for an estimated 15-23 more hours. If the rule fires, `bvbPack.ts` builds
-  the candidate.
-- **Speed up the convergence first:** for example, damp only the unstable
-  big-blind decision, or solve the preflop step with a smoothed response.
-  That is a method change that needs its own test-first work and a new
-  pre-registered rule. It should not be slipped into this loop.
-- **Park it:** the code, tests, and four passes of solved data stay as they
-  are (the data local and git-ignored).
+Shelved by the owner's rule: two more passes, then stop if it still missed.
+The code and tests stay in the repo, and the solved data stays local and
+git-ignored. `M10E-CONVERGENCE.md` has the command to resume.

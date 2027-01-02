@@ -30,8 +30,8 @@ import { stability } from "../accuracy";
 import { stratumOfFlop } from "../flops/build";
 import {
   SUBGAMES,
+  averageResponses,
   classEv,
-  dampPlan,
   isConverged,
   loadEquity,
   parsePlan,
@@ -129,6 +129,25 @@ const summary = (plan: Plan) => ({
   bb_3bet_call_jam: pct(plan, "bbCallJam"),
 });
 
+/**
+ * Write a pass's plan and range files, unless any of its flops is already
+ * solved: EVs are only meaningful next to the ranges that produced them, so
+ * those files are then history and are left alone. Returns whether it wrote.
+ */
+export function writeNextPass(dir: string, plan: Plan): boolean {
+  const solved = Object.values(SUBGAMES).some(({ spot }) => {
+    const ev = join(dir, "ev", spot);
+    return existsSync(ev) && readdirSync(ev).some((f) => f.endsWith(".ev.json"));
+  });
+  if (solved) return false;
+  mkdirSync(join(dir, "subgames"), { recursive: true });
+  writeFileSync(join(dir, "plan.json"), serialisePlan(plan));
+  for (const f of rangeFilesFor(plan)) {
+    writeFileSync(join(dir, "subgames", `${f.spot}.json`), serialiseRangeFile(f));
+  }
+  return true;
+}
+
 function step(pass: number): number {
   const t0 = Date.now();
   const equity = loadEquity();
@@ -202,15 +221,17 @@ function step(pass: number): number {
     return 10;
   }
 
-  // Pass K+1 solves with the damped plan: X_{K+1} = (X_K * (K-1) + BR_K) / K.
-  const next = pass === 1 ? br : dampPlan(prevPlan!, br, pass);
+  // Pass K+1 solves with the linear average of the responses (see bvb.ts).
+  const earlier = Array.from({ length: pass - 1 }, (_, i) =>
+    parsePlan(readFileSync(join(passDir(i + 1), "cfr-plan.json"), "utf8")),
+  );
+  const next = averageResponses([...earlier, br]);
   const nd = passDir(pass + 1);
-  mkdirSync(join(nd, "subgames"), { recursive: true });
-  writeFileSync(join(nd, "plan.json"), serialisePlan(next));
-  for (const f of rangeFilesFor(next)) {
-    writeFileSync(join(nd, "subgames", `${f.spot}.json`), serialiseRangeFile(f));
+  if (!writeNextPass(nd, next)) {
+    console.log(`m10e: pass ${pass + 1} already has solved flops; kept the plan they were solved with`);
+    return 0;
   }
-  console.log(`m10e: pass ${pass + 1} prepared in ${nd} (damping k=${pass})`);
+  console.log(`m10e: pass ${pass + 1} prepared in ${nd} (linear average, pass 1 dropped)`);
   console.log(`m10e: pass ${pass + 1} plan ${JSON.stringify(summary(next))}`);
   return 0;
 }
